@@ -1,0 +1,37 @@
+FijiPilot 0.9.0 - research model acknowledgements
+
+FP-Culture-1 (culture-1.bin, culture-review.bin, culture-contact.bin,
+culture-direction.bin, culture-support.bin, culture-point.bin and
+culture-point-check.bin)
+HeLaCytoNuc, 2024, by Trina De, Adrian Urbanski, Subasini Thangamani,
+Maria Wyrzykowska and Artur Yakimovich. https://doi.org/10.14278/rodare.3001
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+The model uses rescaled channel pairs with transformed instance annotations
+and statistics of proposed contours. We derived positive and negative
+click prompts from instance masks. Includes machine-derived labels.
+No source image or individual training record is included.
+
+FP-Tissue-2 (tissue-2.bin, tissue-review.bin, tissue-contact.bin,
+tissue-rescue.bin, tissue-rescue-review.bin, tissue-point.bin and
+tissue-point-check.bin)
+and FP-Irregular-1 (irregular-v1.bin) are for non-commercial research.
+Melanie Dohmen, Mirja Mittermaier and Andreas Hocke, 2024.
+Human Lung Tissue Microscopy v1. https://doi.org/10.5281/zenodo.10669918
+CC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/
+We used transformed channels, cell boundaries and candidate statistics
+including simulated points to train segmentation, point-guided proposals
+and review models. These weights are distributed
+under CC BY-NC 4.0. Their use requires explicit selection in Fiji.
+
+Additional local foreground, cell and shape models
+Aitslab_bioimaging2 v1, Salma Kazemi Rashed, Malou Arvidsson, Rafsan Ahmed
+and Sonja Aits. https://doi.org/10.5281/zenodo.12193890
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Cell foreground and boundary features were learned from transformed data.
+Florian Kromp et al., BioImage Archive S-BIAD634, former S-BSST265, CC0.
+https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD634
+Caicedo et al., BBBC039v1, Broad Bioimage Benchmark Collection, CC0.
+https://bbbc.broadinstitute.org/BBBC039
+We used image statistics, downsampling and masks for foreground and
+nucleus separation training. See THIRD_PARTY.md in the DSH package.
+No endorsement or affiliation is implied. No clinical use.

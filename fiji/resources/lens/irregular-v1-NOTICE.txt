@@ -1,0 +1,7 @@
+FP-Irregular-1, non-commercial research weights only.
+Source images and reference labels by Melanie Dohmen, Mirja Mittermaier and Andreas Hocke.
+Human Lung Tissue Microscopy v1 (2024), https://doi.org/10.5281/zenodo.10669918
+CC BY-NC 4.0 https://creativecommons.org/licenses/by-nc/4.0/
+Trained from intensity-normalized and downsampled channel pairs and transformed
+cell annotations on 30 fields. These weights are distributed under CC BY-NC 4.0.
+No author endorsement is implied. The notice applies to irregular-v1.bin.

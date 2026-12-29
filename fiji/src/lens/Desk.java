@@ -63,6 +63,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         tick.addActionListener(e->advice.pulse());
         tabs.addChangeListener(e->{
             if(tabs.getSelectedIndex()==3)lessonStatus();
+            tabs.setMaximumSize(new java.awt.Dimension(2000,tabs.getSelectedComponent()==inspector.page?662:570));
             if(a!=null&&!sync&&!batch.busy&&work!=null&&nativeLevels().equals(lastNative))draw();
         });
         slider.addChangeListener(e->{
@@ -91,10 +92,17 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         tick.stop();batch.stop();bridge.stop();Executer.removeCommandListener(this);Roi.removeRoiListener(this);closeWork();dispose();
     }
     void showMode(boolean wb){((CardLayout)cards.getLayout()).show(cards,wb?"WB":"IF");}
+    private static final String LINK_WAIT="请在本机 DSH 像析中刷新连接";
+    void acknowledged(){
+        if(LINK_WAIT.equals(phase.getText()))say("已收到本机 DSH 请求 · 可在 Fiji 继续操作");
+    }
     void say(String s){phase.setText(s);phase.setToolTipText(s);}
     void fail(Throwable t){say("提示 · "+message(t));if(tabs.getSelectedIndex()==2)advice.append("提示 · "+message(t));else if(tabs.getSelectedComponent()==personal.page)personal.help.setText(message(t));else if(boundary.visible())boundary.status.setText(message(t));else if(tabs.getSelectedComponent()==inspector.page)inspector.guide.setText(message(t));else report.setText(message(t));}
     boolean yes(String question){return JOptionPane.showConfirmDialog(this,question,"FijiPilot",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION;}
-    static String num(double n){return n==(long)n?Long.toString((long)n):Double.toString(n);}
+    static String meanText(double value,int decimals,boolean floating){
+        return String.format(java.util.Locale.ROOT,floating?"%.7g":"%."+decimals+"f",value);
+    }
+    static String num(double n){return Math.abs(n)<9e18&&n==(long)n?Long.toString((long)n):Double.toString(n);}
     static int integer(JTextField text){return Integer.parseInt(text.getText().trim());}
     static double real(JTextField text){return Double.parseDouble(text.getText().trim());}
     static String fingerprint(Roi r){
@@ -202,12 +210,14 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
             if(idx>=0&&idx<roi.getItemCount())roi.setSelectedIndex(idx);
             Map<String,String> m=a.result.summary;
             hint.setText(a.wb()?(p.autoBands?"逐图估计泳道和框尺寸 · 需复核":"固定框尺寸 · 每图重新识别位置和背景"):"C"+p.channel+"  /  "+threshold.getSelectedItem()+"  /  "+region.getSelectedItem());
-            if(a.cellPlan!=null)hint.setText("核引导整细胞 · 通过工作流复用");
+            if(a.cellPlan!=null)hint.setText(a.cellPlan.membrane?(p.expectedBits==32?"膜定位用副本 · 原始 32 位定量":"亮膜整细胞 · 通过工作流复用"):p.expectedBits==32?(a.cellPlan.compact?"核":"核与标记")+"定位用副本 · 原始 32 位定量":a.cellPlan.compact?"核与核周估计 · 通过工作流复用":"核引导整细胞 · 通过工作流复用");
             String msg=a.wb()?"泳道  "+p.lanes+"     条带排数  "+p.rows+"    锁定框  "+a.locked.size()+
                    "\n"+(p.rows==2?"目标 / 内参   "+m.get("ratios"):"点击「明细表」查看各泳道净灰度"):
                    "颗粒  "+m.get("count")+"   过滤后面积率  "+shortn(m,"positivePercent")+"%\n阈值面积率  "+shortn(m,"thresholdPercent")+"%   全区均值  "+shortn(m,"mean")+
                    "\n阳性面积  "+shortn(m,"positiveArea")+" "+m.get("areaUnit")+"    小颗粒排除  "+m.get("removedSmall");
-            if(a.cellPlan!=null)msg=(a.cellPlan.smart?CellPlan.explain(a.result.summary):a.cellOutput.summary.containsKey("seedFallback")?"已回退原核引导":a.cellPlan.label())+"\n整细胞 "+m.get("count")+" 个   覆盖率 "+shortn(m,"positivePercent")+"%   区内均值 "+shortn(m,"positiveMean")+"   测量 C"+p.channel;
+            if(a.cellPlan!=null)msg=(a.cellPlan.smart?CellPlan.explain(a.result.summary):a.cellOutput.summary.containsKey("seedFallback")?"已回退原核引导":a.cellPlan.label())+(a.cellPlan.compact?"\n候选区域 ":"\n整细胞 ")+m.get("count")+" 个   覆盖率 "+shortn(m,"positivePercent")+"%   区内均值 "+shortn(m,"positiveMean")+"   测量 C"+p.channel;
+            if(CellAudit.undecided(m))msg=CellPlan.explain(m)+"\n计数未定 · 覆盖率及细胞均值留空 · 测量 C"+p.channel;
+            if(a.wbPlaceholder()){msg="尚未建立 WB 测量框";hint.setText("占位框 · 请手动设置框或在副本移动后采纳");}
             if(!a.result.warnings.isEmpty())msg+="\n需复核 · "+String.join(" / ",a.result.warnings);
             report.setText(msg);report.setCaretPosition(0);log.setText(String.join("\n",a.events));log.setCaretPosition(log.getText().length());
             say(a.result.warnings.isEmpty()?"预览已更新 · 原图未修改":"请复核 "+a.result.warnings.size()+" 项，见测量摘要");
@@ -380,7 +390,8 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         say("拖动 "+a.regions.get(j).getName()+" 后点击「采纳并重算」");
     }
     void details(){
-        ready();List<Map<String,String>> rows=a.result.rows;
+        ready();if(a.wbPlaceholder())throw new IllegalStateException(Analysis.WB_PLACEHOLDER);
+        List<Map<String,String>> rows=a.result.rows;
         if(rows.isEmpty()){say("本图没有符合条件的对象");return;}
         String[] keys=rows.get(0).keySet().toArray(new String[0]);
         Object[][] cells=new Object[rows.size()][keys.length];
@@ -465,7 +476,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
     void action(String id){
         try{
             if((boundary.busy||personal.busy||vision.busy||flow.busy||inspector.busy)&&!id.equals("stop"))throw new IllegalStateException("请等本次计算结束");
-            if(inspector.pending()&&!Arrays.asList("qcUse","qcRetry","qcCancel","countQC","original","detailsQC","qcLabels","stop").contains(id)){
+            if(inspector.pending()&&!Arrays.asList("qcUse","qcKeep","qcSwitch","qcBrush","qcRetry","qcCancel","countQC","original","detailsQC","qcLabels","stop").contains(id)){
                 tabs.setSelectedComponent(inspector.page);
                 throw new IllegalStateException("尚有点选轮廓，请先采纳、返回点位或清除预览");
             }
@@ -494,7 +505,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
             if(id.startsWith("adv")){boundary.action(id);return;}
             if(id.startsWith("lab")){personal.action(id);return;}
             if(a!=null&&a.cellPlan!=null&&Arrays.asList("learn","record","foreground","algorithm","compare","native","fit","vApply","vAll","vScope","vAdjust","vLearn").contains(id))
-                throw new IllegalStateException("当前按整细胞实例测量，复用请转工作流，分析其他范围请重新绑定原图");
+                throw new IllegalStateException("当前按核引导实例测量，复用请转工作流，分析其他范围请重新绑定原图");
             if(id.equals("membrane")){
                 if(batch.active||vision.draft!=null)throw new IllegalStateException("请先完成批量或视觉候选复核");
                 WholeBlotPanel.open(this);return;
@@ -562,7 +573,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
                 if(bridge.running())bridge.stop();else bridge.start();
                 buttons.get(id).setText(bridge.running()?"断开 DSH":"启用 DSH 连接");
                 live.setText(bridge.running()?"本机已启用":"未连接");
-                say(bridge.running()?"请在本机 DSH 像析中刷新连接":"已断开本机连接");break;
+                say(bridge.running()?LINK_WAIT:"已断开本机连接");break;
             case "back":tabs.setSelectedIndex(0);break;
             case "plan":if(a!=null)capture("capture");tabs.setSelectedIndex(1);break;
             case "record":toggleRecord(true);break;
@@ -659,8 +670,46 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
     static void checkMode(String m){
         if(!"WB".equals(m)&&!"IF".equals(m))throw new IllegalArgumentException("仅支持 IF 或 WB");
     }
+    /** Only the first DSH bind has no size controls. Never resize a user's
+     * manually configured layout, a replay or a saved WB template. */
+    void bindFreshPreview(ImagePlus im,Params p){
+        if(im==null||im==work||!p.mode.equals("WB")||
+            (long)p.lanes*p.boxW<=im.getWidth()&&(long)p.rows*p.boxH<=im.getHeight()){
+            bind(im,p);return;
+        }
+        if(im.getWidth()<2||im.getHeight()<4)
+            throw new IllegalArgumentException("图像过小，无法容纳完整条带与背景。请选择原始 WB 图");
+        int z=im.getZ(),t=im.getT();
+        Params q;String warning;List<String> notes=new ArrayList<>();
+        ImagePlus plane=Engine.plane(im,p.channel);
+        try{
+            q=Suggest.wb(plane,p.copy(),notes);
+            warning="图像小于默认布局。已按图像估计，须核对排数、泳道、方向和框位，特别是内参。";
+        }catch(IllegalArgumentException unsupported){
+            q=p.copy();q.rows=q.lanes=1;
+            q.boxW=Math.max(2,Math.min(q.boxW,im.getWidth()/2));
+            q.boxH=Math.max(2,Math.min(q.boxH,im.getHeight()/4));
+            q.gap=Math.min(q.gap,Math.max(0,(im.getHeight()-q.boxH*2)/3));
+            notes.clear();
+            warning=Analysis.WB_PLACEHOLDER;
+        }
+        q.autoBands=false;
+        Analysis next=new Analysis(im,q,null);
+        if(im.getZ()!=z||im.getT()!=t||!BlotColor.sameSource(plane,next.gray))
+            throw new IllegalStateException("绑定时原图或平面已改变，请重新选择");
+        notes.add(0,warning);next.recognitionWarnings.addAll(notes);
+        if(next.wbPlaceholder())next.compute();else next.result.warnings.addAll(0,notes);
+        next.events.addAll(notes);next.needsReview=true;
+        view(next);say(warning);
+    }
     boolean localAI;
     String remote(Map<String,String> f)throws Exception{
+        PeakDialog peaks=blotWindow!=null&&blotWindow.isDisplayable()?blotWindow.peakReview:null;
+        if(peaks!=null&&peaks.isShowing()&&f!=null){
+            if(!"focus".equals(f.get("action")))throw new IllegalStateException("正在核定泳道曲线，请先在 Fiji 完成或关闭");
+            if(blotWindow.getState()==Frame.ICONIFIED)blotWindow.setState(Frame.NORMAL);
+            peaks.toFront();f=null;
+        }
         if(f!=null){
             String action=f.get("action");
             if(action==null)throw new IllegalArgumentException("缺少操作");
@@ -713,8 +762,9 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
                     checkMode(f.get("mode"));int id=Integer.parseInt(f.get("imageId"));
                     if(id>=0)throw new IllegalArgumentException("无效图像 ID");
                     ImagePlus im=WindowManager.getImage(id);Params p=fresh("WB".equals(f.get("mode")));
+                    if(im!=null&&blotWindow!=null&&im==blotWindow.work)throw new IllegalStateException("请绑定原图，不要选择整膜工作副本");
                     if(im!=null)p.channel=im.getC();
-                    bind(im,p);break;
+                    bindFreshPreview(im,p);break;
                 }
                 case "capture":checkRevision(f);capture("capture");break;
                 case "undo":ready();a.undo();editing=-1;work.deleteRoi();selectedBefore="";refresh();break;
@@ -755,15 +805,32 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         }
         Map<String,Object> out=new LinkedHashMap<>();out.put("ok",true);out.put("version",Preview.VERSION);
         out.put("experimentActive",!library.name().isEmpty());
-        out.put("pairAvailable",a!=null&&!a.wb()&&a.src.getBitDepth()!=24&&a.p.expectedBits!=32&&a.src.getNChannels()>1);
+        out.put("pairAvailable",a!=null&&!a.wb()&&a.src.getBitDepth()!=24&&a.src.getNChannels()>1);
         out.put("cellInstances",a!=null&&a.cellPlan!=null);
-        if(inspector.pending())out.put("draftKind",inspector.preview instanceof PointSplit?"split":"outline");
+        if(inspector.pending())out.put("draftKind",inspector.preview instanceof PointSplit?"split":inspector.preview instanceof PointContour?((PointContour)inspector.preview).draftKind():"outline");
         out.put("countAvailable",a!=null&&!a.wb()&&a.result!=null&&a.result.instances!=null);
         out.put("blotOpen",blotWindow!=null&&blotWindow.isDisplayable());
+        if(a!=null&&a.wbPlaceholder())out.put("wbPlaceholder",true);
+        if(peaks!=null&&peaks.isShowing()){
+            Map<String,Object> progress=new LinkedHashMap<>();
+            int skip=0,excluded=0;
+            for(LanePeaks.Trace q:peaks.book.lanes){
+                if(q.state==LanePeaks.State.SKIPPED)skip++;
+                if(q.state==LanePeaks.State.EXCLUDED)excluded++;
+            }
+            progress.put("pending",peaks.book.pending());progress.put("confirmed",peaks.book.accepted());
+            progress.put("skipped",skip);progress.put("excluded",excluded);
+            progress.put("flagged",peaks.flagged.cardinality());
+            progress.put("exporting",peaks.busy);progress.put("saved",peaks.saved!=null&&peaks.savedRevision==peaks.book.revision);
+            progress.put("samePlane",a!=null&&a.wb()&&a.src==blotWindow.source&&a.p.channel==peaks.book.source.settings.channel&&
+                a.z==peaks.z&&a.t==peaks.frame&&a.src.getProcessor()!=null&&a.src.getZ()==a.z&&a.src.getT()==a.t);
+            out.put("peakReview",true);out.put("peakProgress",progress);
+        }
         out.put("instanceExperience",a!=null&&a.instanceModel!=null&&!a.instanceModel.ordering);
         out.put("reviewExperience",a!=null&&a.instanceModel!=null&&a.instanceModel.ordering);
         out.put("priorityCount",boundary.count(false));out.put("deferredCount",boundary.count(true));
-        out.put("irregularCells",a!=null&&a.cellPlan!=null&&(a.cellPlan.irregular||"FP-Tissue-2".equals(a.cellOutput.summary.get("seedAlgorithm"))));
+        boundary.evidenceTotals(out);
+        out.put("irregularCells",a!=null&&a.cellPlan!=null&&(a.cellPlan.irregular||ProSpc.usesTissue(a.cellOutput.summary.get("seedAlgorithm"))));
         if(a!=null&&a.cellOutput!=null){
             out.put("cellMethod",a.cellOutput.summary.getOrDefault("seedAlgorithm",""));
             out.put("cellBroadOption","FP-Broad-1".equals(a.cellOutput.summary.get("seedAlternative")));
@@ -776,6 +843,10 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
             out.put("pointHandled",Integer.parseInt(a.result.summary.getOrDefault("pointAssisted","0")));
             out.put("cellGlare",a.cellOutput.summary.containsKey("seedClippedZone"));
             out.put("cellRankLearned","personal".equals(a.result.summary.get("cellPriority")));
+            if(ScaleOrder.grouped(a)){
+                out.put("reviewFirstIncluded",ReviewPins.priorityCount(a.result.suspects,false));
+                out.put("reviewFirstOmitted",ReviewPins.priorityCount(a.result.suspects,true));
+            }
             out.put("cellCaution",Integer.parseInt(a.result.summary.getOrDefault("pendingCells",a.cellOutput.summary.getOrDefault("seedCaution","0"))));
             out.put("cellOmitted",Integer.parseInt(a.result.summary.getOrDefault("possibleMisses",a.cellOutput.summary.getOrDefault("seedUnassigned","0"))));
         }
@@ -783,7 +854,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         out.put("boundaryCount",boundary.remaining());out.put("boundaryKeeps",a==null?0:a.kept.size());
         out.put("instanceEditCount",a==null?0:a.instanceEdits.size());
         List<Object> images=new ArrayList<>();int[] ids=WindowManager.getIDList();
-        if(ids!=null)for(int id:ids){ImagePlus im=WindowManager.getImage(id);if(im==null||im==work)continue;
+        if(ids!=null)for(int id:ids){ImagePlus im=WindowManager.getImage(id);if(im==null||im==work||blotWindow!=null&&im==blotWindow.work)continue;
             Map<String,Object> info=new LinkedHashMap<>();info.put("id",id);info.put("title",im.getTitle());images.add(info);}
         out.put("visionModel",MethodChoice.IDS[vision.modelBox.getSelectedIndex()]);
         ReviewNotes info=vision.draft!=null?vision.draft.audit:a!=null&&a.vision!=null?a.reviewInfo:null;
@@ -801,7 +872,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         out.put("revision",revision);out.put("recording",recording);String statusLine=batch.active?progress.getText():phase.getText();
         if(!library.name().isEmpty()&&statusLine.contains(library.name()))statusLine="已选择本地实验，请在 Fiji 核对";
         out.put("phase",statusLine);
-        out.put("roiCount",a==null?0:a.regions.size());out.put("summary",a==null?Collections.emptyMap():a.result.summary);
+        out.put("roiCount",a==null?0:a.regions.size());out.put("summary",a==null?Collections.emptyMap():CellAudit.report(a.result.summary));
         out.put("warnings",a==null?Collections.emptyList():a.result.warnings);
         Map<String,Object> params=new LinkedHashMap<>();Params p=a==null?new Params():a.p;
         for(java.lang.reflect.Field field:Params.class.getFields())params.put(field.getName(),field.get(p));

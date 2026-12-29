@@ -1,0 +1,36 @@
+FijiPilot 0.9.1 preview 9
+Local, manually reviewed research image measurements
+
+FP-U2OS-1 and U2OS click-conditioned contour model
+Training subset of paired Hoechst and EGFP-Galectin-3 PNG fields, 30 fields.
+Malou Arvidsson, Salma Kazemi Rashed and Sonja Aits, 2022.
+An annotated high-content fluorescence microscopy dataset with Hoechst
+33342-stained nuclei and manually labelled outlines.
+https://doi.org/10.5281/zenodo.6657260
+Salma Kazemi Rashed, Malou Arvidsson, Rafsan Ahmed and Sonja Aits, 2024.
+An annotated high-content fluorescence microscopy dataset with
+EGFP-Galectin-3-stained cells and manually labelled outlines.
+https://doi.org/10.5281/zenodo.12193890
+Both source datasets are CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+Changes include pairing, decoding colour labels, constructing local targets,
+photometric and spatial augmentation, and fitting new models from scratch.
+These data describe a particular cell line and imaging setup.
+
+FP-Scales-1, nuclear click-conditioned model, order and contact coefficients
+Development fields with DAPI nuclei in bone, heart and liver. The two neural
+models use 30 fields at two bit depths, plus 11 for development. Review
+calibration uses development data only. 8 and 16 bit images share fields.
+Amirreza Mahbod et al., Diagnostics 2021, 11, 967.
+https://doi.org/10.3390/diagnostics11060967
+https://github.com/masih4/BitDepth_NucSeg/tree/e235d31d09779cf2adf075254ce337157bbffc6a
+Source repository license file
+https://github.com/masih4/BitDepth_NucSeg/blob/e235d31d09779cf2adf075254ce337157bbffc6a/LICENSE
+https://www.apache.org/licenses/LICENSE-2.0
+Changes include reading native-depth planes, decoding the author's
+non-overlapping label images, creating derived targets and simulated
+clicks, training from scratch and converting for local Java inference.
+
+No source images, annotations, third-party networks, author scripts or
+personal feedback are included with these models. No endorsement is implied.
+The separate restrictions for other bundled models remain in effect.

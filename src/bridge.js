@@ -2,7 +2,7 @@ import {readFile,lstat} from 'node:fs/promises'
 import {join} from 'node:path'
 import {homedir} from 'node:os'
 import {request} from 'node:http'
-import {validate,fields,summaryKeys,supports} from './contract.js'
+import {validate,fields,summaryKeys,supports,validSignalState} from './contract.js'
 
 const missing='尚未连接。请在同一台电脑上启动 Fiji 的像析并启用 DSH 连接。'
 export function pairing(raw) {
@@ -43,25 +43,46 @@ function clean(obj,token){
   // Read-only 0.4 IF settings. Do not add them to the action field table.
   if(supports(out.version,4)&&out.params.mode==='IF'){
     if(['FP-BrightNet-1','FP-Nuclear-1'].includes(obj.visionModel))out.visionModel=obj.visionModel
+    if([8,16,32].includes(obj.params?.expectedBits))out.params.expectedBits=obj.params.expectedBits
     if(typeof obj.params?.splitTouching==='boolean')out.params.splitTouching=obj.params.splitTouching
   }
   if(supports(out.version,5)&&out.params.mode==='IF'){
     if(['FP-Cell-1','FP-AutoN-1','FP-AutoC-1'].includes(obj.visionModel))out.visionModel=obj.visionModel
     if(typeof obj.params?.dense==='boolean')out.params.dense=obj.params.dense
     for(const k of ['visionReview','countReview']){
-      if(Number.isSafeInteger(obj[k])&&obj[k]>=0&&obj[k]<=(supports(out.version,9)&&k==='countReview'?110000:100))out[k]=obj[k]
+      if(Number.isSafeInteger(obj[k])&&obj[k]>=0&&obj[k]<=(supports(out.version,9)&&k==='countReview'?(['FP-Compact-1','FP-Section-1','FP-Mosaic-1','FP-Scales-1'].includes(obj.cellMethod)?150000:110000):100))out[k]=obj[k]
     }
     const chosen=obj.summary?.selectedMethod
     if(['通用亮区','实图核区','整细胞','Otsu','整细胞 + Otsu','实图核区 + Otsu'].includes(chosen))out.summary.selectedMethod=chosen
   }
   if(supports(out.version,9)){
     if(typeof obj.blotOpen==='boolean')out.blotOpen=obj.blotOpen
+    if(out.params.mode==='WB'&&obj.wbPlaceholder===true){out.wbPlaceholder=true;out.summary={}}
+    if(out.blotOpen===true&&obj.peakReview===true){
+      // This modal can belong to a different WB source. Do not attribute
+      // its counts to the normal preview or expose any position-level data.
+      out.peakReview=true
+      const {pending,confirmed,skipped,excluded,flagged,exporting,saved,samePlane}=obj.peakProgress||{}
+      if([pending,confirmed,skipped,excluded].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=128)&&
+          pending+confirmed+skipped>0&&pending+confirmed+skipped+excluded>=2&&pending+confirmed+skipped+excluded<=128&&
+          Number.isSafeInteger(flagged)&&flagged>=0&&flagged<=32*(pending+confirmed)&&
+          [exporting,saved,samePlane].every(v=>typeof v==='boolean')&&(!samePlane||out.params.mode==='WB')&&
+          (!(saved||exporting)||(pending===0&&confirmed>0))){
+        out.peakProgress={pending,confirmed,skipped,excluded,flagged,exporting,saved,samePlane}
+      }
+    }
     if(out.params.mode==='IF'){
       if(typeof obj.reviewExperience==='boolean')out.reviewExperience=obj.reviewExperience
       if(typeof obj.pairAvailable==='boolean')out.pairAvailable=obj.pairAvailable
-      for(const key of ['pairChannel','pairLowA','pairLowB','pairMeanB','pairBothPercent','pairPearson','pairTM1','pairTM2','pairMinPercent','pairCountA','pairCountB','pairCountBoth']){
+      for(const key of ['signalState','pairSignalStateB']){
+        const state=obj.summary?.[key]
+        if(validSignalState(state))out.summary[key]=state
+      }
+      // These details stay in the local view. The agent only gets a state for channel A.
+      for(const key of ['signalMin','signalMax','zeroPixels','ceilingPixels','zeroObjects','flatObjects','ceilingObjects',
+        'pairPeakB','pairMinimumB','pairZeroPixelsB','pairClippedB','pairZeroObjectsB','pairFlatObjectsB','pairCeilingObjectsB','pairChannel','pairLowA','pairLowB','pairMeanB','pairBothPercent','pairPearson','pairTM1','pairTM2','pairMinPercent','pairCountA','pairCountB','pairCountBoth']){
         const v=obj.summary?.[key]
-        if(v!==undefined&&String(v).length<=40&&/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(+v))out.summary[key]=String(v)
+        if(['number','string'].includes(typeof v)&&String(v).length<=40&&/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(+v))out.summary[key]=String(v)
       }
       if(typeof obj.countAvailable==='boolean')out.countAvailable=obj.countAvailable
       if(obj.countAvailable===true){
@@ -73,12 +94,16 @@ function clean(obj,token){
       }
       if(obj.countAvailable===true&&typeof obj.pointDraft==='boolean'){
         out.pointDraft=obj.pointDraft
-        if(obj.pointDraft&&['split','outline'].includes(obj.draftKind))out.draftKind=obj.draftKind
+        if(obj.pointDraft&&['split','outline','comparison','box','trial','brush'].includes(obj.draftKind))out.draftKind=obj.draftKind
       }
       if(obj.cellInstances===true){
-        if(['FP-Seed-1','FP-Irregular-1','FP-Tissue-2','FP-Culture-1','FP-Broad-1'].includes(obj.cellMethod))out.cellMethod=obj.cellMethod
+        if(['FP-Seed-1','FP-Irregular-1','FP-Tissue-2','FP-Culture-1','FP-Broad-1','FP-Compact-1','FP-Section-1','FP-Mosaic-1','FP-Scales-1','FP-proSPC-1','FP-proSPC-2','FP-U2OS-1','FP-Membrane-1'].includes(obj.cellMethod))out.cellMethod=obj.cellMethod
         for(const k of ['cellCaution','cellOmitted','cellHandled','cellSecondary','pointHandled','cellChosen','cellAutomatic','cellReshaped']){
           if(Number.isSafeInteger(obj[k])&&obj[k]>=0&&obj[k]<=16777216)out[k]=obj[k]
+        }
+        if(['FP-proSPC-2','FP-U2OS-1','FP-Scales-1','FP-Membrane-1'].includes(out.cellMethod)){
+          for(const [key,limit] of [['reviewFirstIncluded',out.cellCaution],['reviewFirstOmitted',out.cellOmitted]])
+            if(Number.isSafeInteger(obj[key])&&obj[key]>=0&&obj[key]<=limit)out[key]=obj[key]
         }
         for(const k of ['cellGlare','cellRankLearned','pointAvailable','cellBroadOption'])if(typeof obj[k]==='boolean')out[k]=obj[k]
       }
@@ -90,6 +115,14 @@ function clean(obj,token){
     if(obj.irregularCells===true&&/^\d{1,7}$/.test(obj.summary?.seedWithoutCore))out.summary.seedWithoutCore=String(obj.summary.seedWithoutCore)
     for(const key of ['priorityCount','deferredCount']){
       if(Number.isSafeInteger(obj[key])&&obj[key]>=0&&obj[key]<=(supports(out.version,9)?24:12))out[key]=obj[key]
+    }
+    // Expose only counts over the same pending positions, never location-level features.
+    const eligible=obj.evidenceChecked,limited=obj.evidenceLimited,total=out.priorityCount+out.deferredCount
+    if((out.cellMethod==='FP-Culture-1'||['FP-Membrane-1','FP-proSPC-2'].includes(out.cellMethod)&&out.priorityCount===0&&total<=12&&eligible===limited)&&Number.isSafeInteger(total)&&total<=24&&
+        Number.isSafeInteger(eligible)&&eligible>=1&&eligible<=total&&
+        Number.isSafeInteger(limited)&&limited>=0&&limited<=eligible){
+      out.evidenceChecked=eligible
+      out.evidenceLimited=limited
     }
   }
   if(supports(out.version,7)&&out.params.mode==='IF'){
@@ -107,6 +140,59 @@ function clean(obj,token){
       if(Number.isSafeInteger(obj.instanceEditCount)&&obj.instanceEditCount>=0)out.instanceEditCount=obj.instanceEditCount
       for(const key of ['nucleusChannel','bodyChannel','learnedSplits','learnedMerges','seedNuclei','seedWeakOnly']){
         if(/^\d{1,7}$/.test(obj.summary?.[key]))out.summary[key]=String(obj.summary[key])
+      }
+      if(out.cellInstances&&typeof obj.summary?.imageEdgeCount==='string'&&/^(0|[1-9]\d{0,5})$/.test(obj.summary.imageEdgeCount)
+          &&typeof obj.summary.count==='string'&&/^(0|[1-9]\d{0,5})$/.test(obj.summary.count)&&+obj.summary.imageEdgeCount<=+obj.summary.count){
+        out.summary.imageEdgeCount=obj.summary.imageEdgeCount
+      }
+      if(['FP-Compact-1','FP-Section-1','FP-Mosaic-1','FP-Scales-1'].includes(out.cellMethod)){
+        delete out.summary.bodyChannel
+        if(out.cellMethod==='FP-Mosaic-1'&&Number.isSafeInteger(obj.cellOmitted)&&obj.cellOmitted>=0&&obj.cellOmitted<=150000){
+          const n=obj.summary?.mosaicFirstLook
+          if(typeof n==='string'&&/^(0|[1-9]\d{0,5})$/.test(n)&&+n<=obj.cellOmitted)out.summary.mosaicFirstLook=n
+        }
+        if(out.cellMethod==='FP-Mosaic-1'&&Number.isSafeInteger(obj.cellCaution)&&obj.cellCaution>=0&&obj.cellCaution<=150000){
+          const n=obj.summary?.mosaicReviewFirst
+          if(typeof n==='string'&&/^(0|[1-9]\d{0,5})$/.test(n)&&+n<=obj.cellCaution&&+n<=Number(out.summary.count))out.summary.mosaicReviewFirst=n
+        }
+        if(out.params.expectedBits===32&&obj.summary?.intensitySource==='raw_float32'&&['linear_uint16','exact_uint16'].includes(obj.summary?.nuclearInput)){
+          out.summary.intensitySource='raw_float32'
+          out.summary.nuclearInput=obj.summary.nuclearInput
+        }
+        for(const key of ['nuclearRimPx','seedRimConflicts','acceptedRimConflicts','reallocatedRimPixels','reallocatedRimNeighbours']){
+          const value=obj.summary?.[key]
+          if(['number','string'].includes(typeof value)&&/^(0|[1-9]\d{0,7})$/.test(value)&&+value<=(key==='nuclearRimPx'?8:16777216))
+            out.summary[key]=String(value)
+        }
+      }
+      if(out.cellInstances&&out.cellMethod==='FP-Membrane-1'){
+        const s=obj.summary||{}
+        for(const key of ['nucleusChannel','bodyChannel','seedNuclei','seedWeakOnly','seedWithoutCore'])delete out.summary[key]
+        if(/^[1-9]\d{0,3}$/.test(s.membraneChannel)&&+s.membraneChannel<=1024)out.summary.membraneChannel=String(s.membraneChannel)
+        if(['unresolved','no_supported_proposal','provisional'].includes(s.membraneCountStatus))out.summary.membraneCountStatus=s.membraneCountStatus
+        if(['1','2'].includes(s.membraneDetectorScale))out.summary.membraneDetectorScale=s.membraneDetectorScale
+        if(out.params.expectedBits===32&&s.intensitySource==='raw_float32'&&['linear_uint16','exact_uint16','unit_uint16'].includes(s.membraneInput)){
+          out.summary.intensitySource='raw_float32'
+          out.summary.membraneInput=s.membraneInput
+        }
+        if(['no_supported_proposal','unresolved'].includes(out.summary.membraneCountStatus)&&(!out.summary.count||out.summary.count==='0')){
+          for(const field of ['imageEdgeCount','count','positivePixels','positivePercent','positiveArea','positiveMean'])delete out.summary[field]
+          out.countUnresolved=true
+        }
+      }else if(out.cellInstances&&out.cellMethod&&!['FP-Compact-1','FP-Section-1','FP-Mosaic-1','FP-Scales-1'].includes(out.cellMethod)
+          &&out.params.expectedBits===32&&obj.summary?.intensitySource==='raw_float32'){
+        const allowed=['exact_uint16','unit_uint16','linear_uint16']
+        if(allowed.includes(obj.summary.nuclearInput)&&allowed.includes(obj.summary.bodyInput)){
+          out.summary.intensitySource='raw_float32'
+          out.summary.nuclearInput=obj.summary.nuclearInput
+          out.summary.bodyInput=obj.summary.bodyInput
+        }
+      }
+      if(!out.summary.intensitySource&&obj.summary?.sourceCopy==='uint16_exact_at_creation'){
+        for(const key of ['originalZ','originalT','originalChannels']){
+          const value=obj.summary[key]
+          if(['number','string'].includes(typeof value)&&/^[1-9]\d{0,6}$/.test(value))out.summary[key]=String(value)
+        }
       }
       if(['整细胞 · 弱边','整细胞 + Otsu · 弱边','Otsu · 弱边'].includes(obj.summary?.selectedMethod))out.summary.selectedMethod=obj.summary.selectedMethod
     }

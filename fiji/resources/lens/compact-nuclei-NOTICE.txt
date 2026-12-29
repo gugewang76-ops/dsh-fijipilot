@@ -1,0 +1,18 @@
+FijiPilot, small-nucleus research preview. Local inference only.
+Model FP-Compact-1 uses only nuclear images from these training sets plus simulated arrays.
+BBBC039 v1 (100 training fields), Broad Bioimage Benchmark Collection.
+https://bbbc.broadinstitute.org/BBBC039
+Caicedo JC et al. Evaluation of Deep Learning Strategies for Nucleus Segmentation in Fluorescence Images.
+https://doi.org/10.1002/cyto.a.23863
+Kromp F et al. An annotated fluorescence image dataset for training nuclear segmentation methods.
+https://doi.org/10.1038/s41597-020-00608-w
+BioImage Archive S-BIAD634 (34 training fields, excluding the development set).
+https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD634
+Training data are not distributed. No model from another package is included in this detector.
+The network proposes nuclei. Optional rim expansion approximates regions, not cell membranes.
+No predictions are clinical conclusions. Confirm each region and the meaning of the count.
+
+FP-Compact-Order-1 uses two small tree ensembles trained only on proposals from
+these same 134 training fields at an approximate nuclear diameter of 11 pixels.
+Omitted and counted candidates are ranked separately. Scores are for review
+order only. Raw channel intensity is excluded from the initial ordering features.

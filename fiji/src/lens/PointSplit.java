@@ -19,6 +19,15 @@ final class PointSplit extends PointDraft {
     final Roi other;
     final boolean assisted;
     final BoundaryAdvisor.Hint suggestion;
+    // Only the transient review draft points to a second proposal. The
+    // committed change retains the selected partition, never the alternative.
+    PointSplit alternate;
+    int changed;
+    PointSplit otherDraft(Analysis a){
+        check(owner==a&&before==a.result&&alternate!=null&&alternate.before==before,"结果已变化，请重新试分");
+        PixelGuard.check(a);
+        return alternate;
+    }
     static final class Partition {
         final int w,h,anchor1,anchor2;
         final int[] a,b;
@@ -48,7 +57,8 @@ final class PointSplit extends PointDraft {
         super(a,p,first,((plan.anchor1%plan.w)+(plan.anchor2%plan.w))/2,((plan.anchor1/plan.w)+(plan.anchor2/plan.w))/2,caution);
         parts=plan;other=second;assisted=ai;suggestion=origin;
     }
-    String describe(){return parts.evidence+" · "+parts.a.length+" + "+parts.b.length+" px";}
+    String describe(){return parts.evidence+" · "+parts.a.length+" + "+parts.b.length+" px"+
+        (alternate==null?"":" · 两版归属不同 "+changed+" px");}
     boolean original(int u,int v){return roi.contains(u,v);}
     void commit(Analysis a,Roi stroke){
         check(a==owner&&a.result==before,"计数结果已改变，请清除预览后重新点选");
@@ -64,6 +74,8 @@ final class PointSplit extends PointDraft {
         }else op=new InstanceChange(a,parts);
         op.original=suggestion;
         op.review=parts.audit(stroke!=null);
+        if(suggestion!=null&&suggestion.viewScale>0)
+            op.review+=" · 用户双点复核位置 nuclear_scale_"+suggestion.viewScale+" ("+suggestion.x+","+suggestion.y+")";
         a.commitEdit(op,true,(stroke==null?"采纳双点试分":"手改双点分界")+" · "+parts.evidence);
     }
     private static final class Visit implements Comparable<Visit>{
@@ -137,6 +149,14 @@ final class PointSplit extends PointDraft {
             }
             return z;
         }
+        float[] probability(ScalePrompt net,int a,int b){
+            Polygon p=new Polygon();p.addPoint(a%w,a/w);p.addPoint(b%w,b/w);
+            ScalePrompt.Patch pred=net.new Patch(p);
+            if(pred.valid<(net.membrane?.945:net.prospc?.955:.78)||pred.value(1,a%w,a/w)<.57||!net.structure(a%w,a/w))return null;
+            float[] z=new float[n];
+            for(int i:points){int k=global(i);z[i]=pred.value(0,k%w,k/w);}
+            return z;
+        }
         // A single queue with immutable final ownership. Every pixel added
         // to either side has a finalized 8-neighbour on the same side.
         byte[] grow(int a,int b,float[] one,float[] two,float[] dna,float[] body){
@@ -175,6 +195,23 @@ final class PointSplit extends PointDraft {
         }
     }
     static PointSplit prepare(Analysis a,PointRoi markers,BoundaryAdvisor.Hint hint,CellMap cache){
+        if(!ScalePrompt.supported(a))return prepare(a,markers,hint,cache,null,true);
+        PointSplit plain=prepare(a,markers,hint,cache,null,false);
+        PointSplit learned;
+        try{learned=prepare(a,markers,hint,cache,null,true);}
+        catch(IllegalArgumentException ex){
+            if(ex.getMessage()!=null&&ex.getMessage().startsWith("有一侧过小"))return plain;
+            throw ex;
+        }
+        if(!learned.assisted||Arrays.equals(plain.parts.a,learned.parts.a))return plain;
+        BitSet diff=new BitSet();
+        for(int i:plain.parts.a)diff.set(i);
+        for(int i:learned.parts.a)diff.flip(i);
+        plain.changed=learned.changed=diff.cardinality();
+        plain.alternate=learned;learned.alternate=plain;
+        return a.cellPlan.compact?plain:learned;
+    }
+    static PointSplit prepare(Analysis a,PointRoi markers,BoundaryAdvisor.Hint hint,CellMap cache,ScalePrompt local,boolean assistedIfAvailable){
         check(a!=null&&!a.wb()&&a.result!=null&&a.result.instances!=null,"请先分析细胞或核实例");
         check(markers!=null,TIP);
         PointRoi source=(PointRoi)markers.clone();Polygon p=source.getPolygon();check(p.npoints==2,TIP);
@@ -201,8 +238,22 @@ final class PointSplit extends PointDraft {
         ImageProcessor nuc=a.cellPlan==null?a.gray.getProcessor():CellPlan.reference(a,true);
         ImageProcessor cyto=a.cellPlan==null?nuc:CellPlan.reference(a,false);
         float[] dna=patch.scaled(nuc),body=nuc==cyto?dna:patch.scaled(cyto),one=null,two=null;
+        // A membrane ridge is a barrier; bright nuclei were growth evidence.
+        if(a.cellPlan!=null&&a.cellPlan.membrane){
+            for(int i:patch.points)dna[i]=1-dna[i];
+            body=dna;
+        }
         boolean assisted=false;
-        if(PointContour.supported(a)&&gap>=8&&gap<=90&&patch.width<=190&&patch.height<=190){
+        boolean special=ScalePrompt.supported(a);
+        if(assistedIfAvailable&&special&&gap>=(a.cellPlan.single?5:8)&&gap<=(a.cellPlan.single?48:ShoreCells.METHOD.equals(a.cellPlan.method)?64:144)){
+            check(local==null||local.owner==a,"图像已变化，请重新点选");
+            ScalePrompt net=local==null?new ScalePrompt(a):local;
+            if(patch.width<=net.span-4&&patch.height<=net.span-4){
+                one=patch.probability(net,u,v);two=patch.probability(net,v,u);
+                assisted=one!=null&&two!=null&&one[left]>.76&&two[right]>.76&&one[right]<.30&&two[left]<.30;
+                if(!assisted){one=null;two=null;}
+            }
+        }else if(assistedIfAvailable&&PointContour.supported(a)&&!special&&gap>=8&&gap<=90&&patch.width<=190&&patch.height<=190){
             CellMap net=cache==null?PointContour.network(a):cache;
             one=patch.probability(net,u,v);two=patch.probability(net,v,u);
             assisted=one[left]>.6&&two[right]>.6&&one[right]<.4&&two[left]<.4;
@@ -216,7 +267,7 @@ final class PointSplit extends PointDraft {
             "有一侧过小，请调整点位或手绘分界");
         int[] A=new int[na],B=new int[nb];int i=0,j=0;
         for(int k:patch.points)if(team[k]==1)A[i++]=patch.global(k);else B[j++]=patch.global(k);
-        Partition plan=new Partition(w,h,A,B,u,v,assisted?"点选模型和图像分界":"按点位和图像分界");
+        Partition plan=new Partition(w,h,A,B,u,v,assisted?special?(a.cellPlan.membrane?"亮膜点选模型辅助分界":a.cellPlan.compact?"核点选模型辅助分界":ShoreCells.METHOD.equals(a.cellPlan.method)?"proSPC 点选模型辅助分界":"U2OS 点选模型辅助分界"):"点选模型和图像分界":"按点位和图像分界");
         return new PointSplit(a,source,plan,patch.region(team,1),patch.region(team,2),assisted,
             !assisted||Math.min(na,nb)<size*.16,hint);
     }

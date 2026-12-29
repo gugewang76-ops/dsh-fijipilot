@@ -25,6 +25,8 @@ final class BlotAudit {
     }
     final List<Slot> slots=new ArrayList<>();
     final List<List<Item>> values=new ArrayList<>();
+    final Map<Integer,BlotShift> trials=new HashMap<>();
+    int sensitive,partial;
     int rows,boxes,blocked,negative,clipped,omitted,excluded,weak,review,unmapped;
     static void require(boolean ok){
         check(ok,"整膜上样编号、带框或灰度核对不一致，已停止导出。请在工作副本复核");
@@ -48,6 +50,13 @@ final class BlotAudit {
             }
             require(sum==m.raw);
         }
+        if(m.band.lowerBackground!=null)require(BlotBalance.valid(a.rows.get(r),m.band));
+        if(m.band.reviewedSide!=0)require(BlotBalance.validSide(a.rows.get(r),m.band,a.settings.gap));
+        if(m.strips.size()==2&&Double.isFinite(m.net)){
+            require(Double.isFinite(m.upperNet)&&Double.isFinite(m.lowerNet));
+            integral(a,m.upperBg,m.raw,m.upperNet,m.n);
+            integral(a,m.lowerBg,m.raw,m.lowerNet,m.n);
+        }
         boolean collision=WholeBlotQuant.clash(a,b,m.band);
         require(Double.isFinite(m.net)==(!collision&&!m.strips.isEmpty()));
         long n=0;
@@ -70,12 +79,15 @@ final class BlotAudit {
             if(!row.include)continue;
             report.rows++;
             require(!row.bands.isEmpty()&&row.gridCount>=0&&row.gridCount<=128&&!row.excluded.get(0)&&row.excluded.length()<=row.gridCount+1);
+            require(row.laneMap==null||row.laneMap.n==row.gridCount&&row.laneMap.omitted().equals(row.excluded));
+            require(row.target==null||row.target.n==row.gridCount);
             int[] loaded=new int[row.gridCount];
             if(row.gridCount>0)a.validate(row.gridArea);else report.unmapped++;
             for(int j=0;j<row.bands.size();j++){
                 Band b=row.bands.get(j);int d=b.gridLane;
                 if(row.gridCount>0){
                     require(d>0&&d<=row.gridCount&&!row.excluded.get(d)&&loaded[d-1]==0&&row.gridLaneOf(b.rect)==d);
+                    if(row.target!=null)row.target.validate(d,b.rect);
                     loaded[d-1]=j+1;
                 }else require(d==0);
                 Item m=WholeBlotQuant.measure(a,r,j);
@@ -86,6 +98,8 @@ final class BlotAudit {
                 if(!m.flags.isEmpty())report.review++;
                 if(row.gridCount==0)report.slots.add(new Slot(r+1,j+1,0,false,m));
             }
+            BlotShift shifts=new BlotShift(a,r,list);
+            report.trials.put(r+1,shifts);report.sensitive+=shifts.sensitive;report.partial+=shifts.incomplete;
             for(int i=0;i<loaded.length;i++){
                 int p=loaded[i];boolean exclude=row.excluded.get(i+1);
                 report.slots.add(new Slot(r+1,p,i+1,exclude,p==0?null:list.get(p-1)));
@@ -97,6 +111,7 @@ final class BlotAudit {
     String summary(){
         return "勾选 "+rows+" 行，共 "+boxes+" 个带框，"+review+" 个带框有质控提示。"+
             "\n常规净积分留空 "+blocked+"，非正 "+negative+"，含位深极值 "+clipped+"，保留弱峰 "+weak+"。"+
+            "\n"+BlotShift.summary(sensitive,partial)+" 试移不改变读数和比值。"+
             (excluded+omitted==0?"":"\n上样表排除 "+excluded+" 道，另有 "+omitted+" 道未测。均不填零。")+
             (unmapped==0?"":"\n"+unmapped+" 行无上样表编号。请按原图核对位置和样本号。");
     }

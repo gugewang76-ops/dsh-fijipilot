@@ -4,7 +4,7 @@ import java.util.*;
 import static lens.WholeBlot.*;
 
 /** A hollow or edge-bright plateau may yield two close maxima in one lane.
- * Use only a repeated shallow/deep/shallow pattern within a single row.
+ * Compare two scales on the same row or use a repeated shallow/deep/shallow pattern.
  * Never compare vertical neighbours. Fixed-width templates are left intact. */
 final class BlotPlateau {
     private static double value(double[] t,int start,int end,boolean low){
@@ -13,20 +13,11 @@ final class BlotPlateau {
         double m=t[a];for(int i=a+1;i<=b;i++)m=low?Math.min(m,t[i]):Math.max(m,t[i]);
         return m;
     }
-    static void review(Grid g,Settings s,Row row,int width){
-        int n=row.bands.size();
-        if(n<5||s.width!=0)return;
-        Rectangle first=row.bands.get(0).rect;
-        int w=first.width/g.step,h=first.height/g.step;
-        if(w<6||h<4)return;
-        double[] yc=new double[n];int[] x=new int[n];
-        for(int j=0;j<n;j++){
-            Rectangle r=row.bands.get(j).rect;
-            x[j]=(int)(r.getCenterX()/g.step);yc[j]=r.getCenterY()/g.step-BlotTilt.shift(x[j],g.w,g.tilt);
-        }
+    private static double[] between(Grid g,int[] x,double[] yc,int w,int h){
+        int n=x.length;
         double[] sorted=yc.clone();Arrays.sort(sorted);
         int y=(int)sorted[n/2],inner=Math.max(1,h/3);
-        if(y-inner<0||y+inner>=g.h)return;
+        if(y-inner<0||y+inner>=g.h)return null;
         double[] t=new double[g.w];
         for(int col=0;col<g.w;col++){
             double peak=0,above=0,below=0;int terms=0;
@@ -37,7 +28,7 @@ final class BlotPlateau {
                     below+=g.values[(y+j+h)*g.w+col];terms++;
                 }
             }
-            if(terms<inner+1)return;
+            if(terms<inner+1)return null;
             t[col]=Math.max(0,peak/(2*inner+1)-.5*(above+below)/terms);
         }
         double[] trace=new double[g.w];
@@ -49,6 +40,71 @@ final class BlotPlateau {
             int inset=Math.min(probe/2,(x[j+1]-x[j])/4);
             saddle[j]=value(trace,x[j]+inset,x[j+1]-inset,true)/Math.max(1e-20,Math.min(a,b));
         }
+        return saddle;
+    }
+
+    /** A coarser pass can resolve a whole lane while fine peaks split its
+     * textured top. Retain the coarser interpretation only on a regular row
+     * if every extra fine centre is explained by a filled doublet.
+     * Never invent a missing lane, merge user's boxes, or discard an
+     * independently separated fine peak. */
+    static boolean prefersWide(Grid g,Settings s,Row broad,Row fine){
+        if(s.width!=0||s.height!=0||broad==null||fine==null)return false;
+        int k=broad.bands.size(),n=fine.bands.size();
+        if(k<3||n<=k||n>k*2)return false;
+        double left=broad.bands.get(0).rect.getCenterX(),last=broad.bands.get(k-1).rect.getCenterX();
+        double pitch=(last-left)/(k-1);
+        Rectangle r=broad.bands.get(0).rect;
+        if(pitch<12*g.step||r.width<.72*pitch||r.width<1.55*r.height)return false;
+        double[] centers=new double[k];
+        for(int i=0;i<k;i++){
+            centers[i]=broad.bands.get(i).rect.getCenterX();
+            if(i>0&&Math.abs(centers[i]-centers[i-1]-pitch)>.16*pitch)return false;
+        }
+        Rectangle f=fine.bands.get(0).rect;
+        int w=f.width/g.step,h=f.height/g.step;
+        if(w<6||h<4||f.width>r.width*.71)return false;
+        int[] x=new int[n],at=new int[n];
+        double[] yc=new double[n],fx=new double[n];
+        for(int i=0;i<n;i++){
+            Rectangle rect=fine.bands.get(i).rect;
+            fx[i]=rect.getCenterX();x[i]=(int)(fx[i]/g.step);
+            yc[i]=rect.getCenterY()/g.step-BlotTilt.shift(x[i],g.w,g.tilt);
+            int a=0;
+            while(a<k-1&&fx[i]>.5*(centers[a]+centers[a+1]))a++;
+            if(Math.abs(centers[a]-fx[i])>.4*pitch)return false;
+            at[i]=a;
+        }
+        double[] saddle=between(g,x,yc,w,h);
+        if(saddle==null)return false;
+        int duplicates=0;
+        for(int j=0;j<n-1;j++){
+            if(at[j]!=at[j+1]){
+                if(saddle[j]>.35)return false;
+                continue;
+            }
+            if(j>0&&at[j-1]==at[j]||j+2<n&&at[j+2]==at[j])return false;
+            if(saddle[j]<.64||Math.abs(yc[j]-yc[j+1])>.28*h||
+                Math.abs((fx[j]+fx[j+1])*.5-centers[at[j]])>.18*pitch||
+                fx[j+1]-fx[j]>.60*pitch)return false;
+            duplicates++;
+        }
+        return duplicates>0&&n-duplicates>=k-1;
+    }
+
+    static void review(Grid g,Settings s,Row row,int width){
+        int n=row.bands.size();
+        if(n<5||s.width!=0)return;
+        Rectangle first=row.bands.get(0).rect;
+        int w=first.width/g.step,h=first.height/g.step;
+        if(w<6||h<4)return;
+        double[] yc=new double[n];int[] x=new int[n];
+        for(int j=0;j<n;j++){
+            Rectangle r=row.bands.get(j).rect;
+            x[j]=(int)(r.getCenterX()/g.step);yc[j]=r.getCenterY()/g.step-BlotTilt.shift(x[j],g.w,g.tilt);
+        }
+        double[] saddle=between(g,x,yc,w,h);
+        if(saddle==null)return;
         List<Integer> group=new ArrayList<>();
         for(int j=0;j<n-1;j++){
             double dx=x[j+1]-x[j];

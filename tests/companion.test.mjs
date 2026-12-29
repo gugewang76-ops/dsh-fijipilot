@@ -4,11 +4,12 @@ import {createHash} from 'node:crypto'
 import {mkdir,mkdtemp,readFile,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {pathToFileURL} from 'node:url'
+import {fileURLToPath,pathToFileURL} from 'node:url'
 import {block,companion} from '../src/companion.js'
 import {validate,actions} from '../src/contract.js'
 import {tool} from '../index.js'
 
+import {checkRelease} from '../scripts/release-match.mjs'
 const chunk=index=>({action:'companionChunk',index})
 const sum=b=>createHash('sha256').update(b).digest('hex')
 test('bridge actions are revision-bound and expose no file or acceptance capability',async()=>{
@@ -56,4 +57,32 @@ test('assistant missing, corrupt or checksum mismatched is never served',async()
     const answer=await read(chunk(0))
     assert.equal(answer.ok,false);assert.ok(!answer.data&&!answer.error.includes(root))
   }
+})
+
+test('the staged panel, companion and manifest must match even if a stale JAR has its own valid checksum',async t=>{
+  if(!process.env.REQUIRE_COMPANION){t.skip('release check requires a JDK and compiled panel');return}
+  const base=new URL('../',import.meta.url)
+  const version=JSON.parse(await readFile(new URL('package.json',base),'utf8')).version
+  const root=fileURLToPath(base)
+  checkRelease(root,version)
+  assert.throws(()=>checkRelease(root,'99.99.99'),/companion version mismatch/)
+  const stage=await mkdtemp(join(tmpdir(),'fp-mixed-'))
+  await mkdir(join(stage,'companion'));await mkdir(join(stage,'lib'))
+  const file='companion/FijiPilot_Assistant.jar'
+  await writeFile(join(stage,file),await readFile(new URL(file,base)))
+  await writeFile(join(stage,'lib/client.js'),'FijiPilot 0.9.1-preview.90 x')
+  assert.throws(()=>checkRelease(stage,version),/Client version mismatch/)
+  const marker='FijiPilot '+version+' '
+  await writeFile(join(stage,'lib/client.js'),marker.repeat(3)+'FijiPilot  /  0.9.1 预览 2')
+  assert.throws(()=>checkRelease(stage,version),/Client version mismatch/)
+  await writeFile(join(stage,'lib/client.js'),marker.repeat(2))
+  assert.throws(()=>checkRelease(stage,version),/Client version mismatch/)
+  await writeFile(join(stage,'lib/client.js'),marker.repeat(3))
+  const guide=await readFile(new URL('README.md',base),'utf8')
+  for(const wrong of [guide.replace('FijiPilot '+version,'FijiPilot 0.0.1'),guide.replace(version+'.tgz','0.0.1.tgz'),guide.replace('dsh plugin add ./','dsh plugin add /invalid/')]){
+    await writeFile(join(stage,'README.md'),wrong)
+    assert.throws(()=>checkRelease(stage,version),/README version mismatch/)
+  }
+  await writeFile(join(stage,'README.md'),guide)
+  checkRelease(stage,version)
 })

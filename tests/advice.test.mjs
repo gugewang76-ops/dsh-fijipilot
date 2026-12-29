@@ -130,3 +130,51 @@ test('整细胞模式只解释覆盖率且不提供修改动作',async()=>{
     assert.doesNotMatch(JSON.stringify(body),/SECRET|minArea|threshold|positive|pairMeanB|seedNuclei/)
   }
 })
+
+test('亮膜未定不代入 0，保留人工补入后的测量',async()=>{
+  for(const count of ['0','','2']){
+    let body
+    const j={...job,summary:{...job.summary,instanceSeparation:'cells',membraneCountStatus:'unresolved',count,
+      positivePercent:'0',positiveArea:'0',positiveMean:'0',positivePixels:'0'}}
+    const res=await advise(fake(JSON.stringify(patch),v=>body=JSON.parse(v.messages[0].content[0].text)),j,new AbortController().signal)
+    assert.equal(res.action,'none')
+    assert.equal(body.params.countUnresolved,count==='2'?undefined:true)
+    assert.equal(body.summary.count,count==='2'?2:undefined)
+    assert.equal(body.summary.cellMean,count==='2'?0:undefined)
+    assert.doesNotMatch(JSON.stringify(body),/membraneCountStatus|SECRET/)
+  }
+})
+
+test('小核及外扩仅提供核区指标，拒绝模型参数修改',async()=>{
+  for(const [radius,area] of [[0,'nucleus'],['2','nucleusPlusRim'],['SECRET!','nuclearRegionUnspecified']]){
+    let body
+    const j={...job,params:{...job.params,cellInstances:true},summary:{...job.summary,
+      instanceSeparation:'nuclear_regions',seedAlgorithm:'FP-Compact-1',nuclearRimPx:radius,
+      positivePercent:'19.82',positiveArea:143,positivePixels:105,positiveMean:'7',thresholdArea:156,
+      pairChannel:3,pairMeanB:2,seedNuclei:5,experimentName:'SECRET-ID',seedRimConflicts:5,originalZ:21}}
+    const res=await advise(fake(JSON.stringify(patch),v=>body=JSON.parse(v.messages[0].content[0].text)),j,new AbortController().signal)
+    assert.equal(res.action,'none')
+    assert.equal(body.params.measurementRegion,area)
+    assert.equal(body.params.nuclearRimPx,area==='nuclearRegionUnspecified'?undefined:+radius)
+    assert.deepEqual(body.summary,{count:72,regionPercent:19.82,regionArea:143,regionPixels:105,regionMean:7})
+    assert.doesNotMatch(JSON.stringify(body),/SECRET|threshold|positive|pairMeanB|seedNuclei|cellArea|cellMean|originalZ|seedRim/)
+  }
+})
+
+test('IF 原值状态只传已知类别，恒定读数不建议自动改阈值',async()=>{
+  for(const state of ['all_zero','constant','single_pixel','varied','private-level','constructor',['all_zero']]){
+    let data
+    const event={...job,summary:{...job.summary,signalState:state,pairSignalStateB:'all_zero',zeroObjects:7,signalMax:1327}}
+    const q=await advise(fake(JSON.stringify(patch),a=>data=JSON.parse(a.messages[0].content[0].text)),event,new AbortController().signal)
+    const valid=['all_zero','constant','single_pixel','varied'].includes(state)
+    assert.equal(data.summary.signalState,valid?state:undefined)
+    assert.equal(data.summary.pairSignalStateB,undefined)
+    assert.equal(data.summary.zeroObjects,undefined)
+    assert.equal(data.summary.signalMax,undefined)
+    if(valid&&state!=='varied'){
+      assert.equal(q.action,'none')
+      assert.equal(q.minArea,undefined)
+      assert.match(q.answer,/原始读数/)
+    }else assert.deepEqual(q,patch)
+  }
+})

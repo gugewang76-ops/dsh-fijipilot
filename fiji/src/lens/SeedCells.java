@@ -16,9 +16,12 @@ public final class SeedCells {
         // The registered nuclear footprint is reused for local review, never for intensity measurement.
         final BitSet nuclearCore=new BitSet();
         ContactMap contact;
+        // Auxiliary segmentations are read-only. Never feed them into measurement.
+        int[] fineLabels,coarseLabels;
         // Source planes already duplicated by Engine.plane. Never re-open a live
         // stack when reviewing or learning an existing segmentation.
         ImageProcessor nuclearImage,bodyImage;
+        ImageProcessor nuclearDetector,bodyDetector; // optional 16-bit feature planes for 32-bit inputs
         public final List<Roi> suspects=new ArrayList<>();
         final List<CellCheck> checks=new ArrayList<>();
         public final Map<String,String> summary=new LinkedHashMap<>();
@@ -161,7 +164,8 @@ public final class SeedCells {
         boolean irregular=method.equals("irregular");
         boolean more=method.equals("auto-tissue-check");
         boolean forceBroad=method.equals("broad");
-        boolean smart=forceBroad||more||method.equals("auto")||method.equals("auto-tissue");
+        boolean specific=ProSpc.targeted(method);
+        boolean smart=specific||forceBroad||more||method.equals("auto")||method.equals("auto-tissue");
         require(smart||irregular||method.equals("classic"),"未知细胞模式");
         if(irregular||smart)adaptive=true;
         require(nuclei!=null && body!=null && nuclei.getProcessor()!=null && body.getProcessor()!=null,"请指定配准后的核和胞质平面");
@@ -243,6 +247,12 @@ public final class SeedCells {
             if(smart){
                 boolean allowTissue=more||method.equals("auto-tissue");
                 boolean useNetwork=scene.culture||scene.tissue&&allowTissue;
+                if(specific){
+                    require(scene.tissue&&calibrated,"本图不符合稀疏肺组织模型的信号或尺寸条件，请先核对 DAPI 与 proSPC 通道。可改选经典核引导并逐块检查");
+                    if(ShoreCells.METHOD.equals(method))ShoreCells.run(out,nuclear,cyto,b,global,weak,queue,minArea,typical);
+                    else ProSpc.run(out,nuclear,cyto,b,global,weak,queue,minArea,typical);
+                    return out;
+                }
                 if(!forceBroad&&useNetwork&&calibrated&&CellMap.available(scene.tissue)){
                     boolean tissue=scene.tissue;
                     CellMap map=new CellMap(nuclear,cyto,tissue);

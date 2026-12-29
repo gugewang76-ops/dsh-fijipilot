@@ -55,9 +55,31 @@ public final class Build {
             for(String key:List.of("brightnet.bin","nuclear-net.bin","whole-cell.bin","route-n.tsv","route-c.tsv",
                 "lens/irregular-v1.bin","lens/irregular-v1-NOTICE.txt","lens/culture-1.bin","lens/culture-contact.bin",
                 "lens/culture-direction.bin","lens/culture-point-check.bin","lens/culture-point.bin","lens/culture-review.bin",
-                "lens/culture-support.bin","lens/tissue-2.bin","lens/tissue-contact.bin","lens/tissue-review.bin",
+                "lens/culture-support.bin","lens/tissue-2.bin","lens/prospc-1.bin","lens/prospc-order.bin","lens/tissue-contact.bin","lens/tissue-review.bin",
+                "lens/nuc-pair-gain.bin","lens/nuc-pair-risk.bin","lens/preview-2-NOTICE.txt",
+                "lens/tissue-box-1.bin","lens/section-nuclei-1.bin","lens/section-check-1.bin","lens/section-miss-1.bin",
+                "lens/mosaic-1.bin","lens/mosaic-1-NOTICE.txt","lens/mosaic-counted-1.bin","lens/mosaic-outside-1.bin",
+                "lens/mosaic-pair-benefit.bin","lens/mosaic-pair-risk.bin",
+                "lens/preview-9-NOTICE.txt","lens/release-091-NOTICE.txt",
+                "lens/prospc-2.bin","lens/prospc-quality-2.bin","lens/prospc-2-NOTICE.txt",
+                "lens/compact-nuclei-1.bin","lens/compact-check-1.bin","lens/compact-miss-1.bin","lens/compact-nuclei-NOTICE.txt",
                 "lens/tissue-point.bin","lens/tissue-point-check.bin","lens/tissue-rescue.bin","lens/tissue-rescue-review.bin")){
                 if(!entries.containsKey(key)||Files.size(entries.get(key))==0)throw new IOException("Missing model or routing resource: "+key);
+            }
+            Map<String,String> models=Map.of(
+                "lens/membrane-1.bin","a3d84908c515b968cdafd7ba33961c25310323e7b4c97c9a6c79a7b098e86d71",
+                "lens/membrane-check-1.bin","785390b927d11c7368acce448a108e98258d3950419f7df7ae4308e59f9fc8ec",
+                "lens/membrane-click-1.bin","c01783c3b01587c50bb6622d4aeefa8adacf50404d44174d74f94c7bda011d47",
+                "lens/prospc-click-1.bin","55e7af7b7797b0be3247aa85acd7490853e3c7d76c90f50ad2c4fc3d052a8aa9",
+                "lens/prospc-focus-1.bin","a8031bb793c91641f01bdfd04a2e11ad1a53e766ea744edf8cf5100bda7813ee",
+                "lens/u2os-1.bin","4461c50f6c48a4f14c4b447bcb4c3bac2f7fc22bbffdf02546a4bf950ca35890",
+                "lens/u2os-click-1.bin","aa05abab6285c2676b97a28c3945f37ef1ce56479cb7218d7741e31da11cbe8d",
+                "lens/scales-1.bin","aad2f5e4e206d1103432d3607759077c58aad1fce3396f3bfcf4bf060a725110",
+                "lens/scales-click-1.bin","5b7a86adc50bbb44677a8fb39cc1144bc2a110dcb607a8a960b4414fc6a834d6");
+            for(var model:models.entrySet()){
+                String key=model.getKey();Path file=entries.get(key);
+                if(file==null||!model.getValue().equals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)))))
+                    throw new IOException("Unexpected model version or missing resource: "+key);
             }
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             try(var zip=new ZipOutputStream(bytes,StandardCharsets.UTF_8)){

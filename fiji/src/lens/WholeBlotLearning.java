@@ -77,15 +77,17 @@ final class WholeBlotLearning {
         return e;
     }
     static final class Counts {
-        int changed,skipped,repeat;
+        int changed,skipped,repeat,accepted,kept,adjusted;
+        String detail(){return "采纳 "+accepted+"，保留原框 "+kept+"，改画 "+adjusted;}
     }
     Counts learn(Analysis a,int row){
         check(kind.equals(kind(a)),"请按位深、通道和极性选择模型");
+        check(!a.rows.get(row).doublet(),"双带合框不能用于学习单带框");
         Counts count=new Counts();
         for(Band b:a.rows.get(row).bands){
-            if(!b.edited)continue;
+            if(!b.edited&&b.choice==Band.Choice.NONE)continue;
             Rectangle u=b.detected,r=b.rect;
-            if(u==null||u.equals(r)&&!b.override||!WholeBlotLayout.clear(a,r,b)){count.skipped++;continue;}
+            if(u==null||u.equals(r)&&!b.override&&b.choice!=Band.Choice.KEEP||!WholeBlotLayout.clear(a,r,b)){count.skipped++;continue;}
             Example e=feature(a,u);
             e.v[4]=(r.getCenterX()-u.getCenterX())/u.width;
             e.v[5]=(r.getCenterY()-u.getCenterY())/u.height;
@@ -96,13 +98,21 @@ final class WholeBlotLearning {
             if(prev!=null)refs.remove(prev);
             if(refs.size()>=CAP)refs.remove(0);
             refs.add(e);count.changed++;
+            if(b.choice==Band.Choice.ACCEPT)count.accepted++;
+            else if(b.choice==Band.Choice.KEEP)count.kept++;
+            else count.adjusted++;
         }
         return count;
     }
     private Rectangle predict(Analysis a,Rectangle r){
         Example q=feature(a,r);
         List<Example> near=new ArrayList<>();
-        for(Example e:refs)if(e.distance(q)<=.82)near.add(e);
+        for(Example e:refs){
+            // Replaying an explicitly reviewed detection must honour the last decision,
+            // including an instruction to keep the detector geometry.
+            if(q.key==e.key&&e.distance(q)==0)return geometry(r,e.v[4],e.v[5],e.v[6],e.v[7]);
+            if(e.distance(q)<=.82)near.add(e);
+        }
         if(near.isEmpty())return null;
         near.sort(Comparator.comparingDouble(e->e.distance(q)));
         int n=Math.min(7,near.size());
@@ -112,10 +122,24 @@ final class WholeBlotLearning {
             for(int k=0;k<4;k++)correction[k]+=weight*e.v[k+4];
         }
         for(int j=0;j<4;j++)correction[j]/=weights;
-        int w=(int)Math.round(r.width*correction[2]),h=(int)Math.round(r.height*correction[3]);
+        // Conflicting displacement examples should not be averaged into a third,
+        // unsupported suggestion. Only abstain when there are opposing corrections.
+        if(n>=2)for(int k=0;k<4;k++){
+            double negative=0,positive=0;
+            for(int i=0;i<n;i++){
+                Example e=near.get(i);double delta=e.v[k+4]-(k<2?0:1);
+                double wt=1/(.08+q.distance(e));
+                if(delta<-.075)negative+=wt;if(delta>.075)positive+=wt;
+            }
+            if(Math.min(negative,positive)>.23*weights)return null;
+        }
+        return geometry(r,correction[0],correction[1],correction[2],correction[3]);
+    }
+    private static Rectangle geometry(Rectangle r,double dx,double dy,double sx,double sy){
+        int w=(int)Math.round(r.width*sx),h=(int)Math.round(r.height*sy);
         if(w<2||h<2)return null;
-        int x=(int)Math.round(r.getCenterX()+r.width*correction[0]-.5*w);
-        int y=(int)Math.round(r.getCenterY()+r.height*correction[1]-.5*h);
+        int x=(int)Math.round(r.getCenterX()+r.width*dx-.5*w);
+        int y=(int)Math.round(r.getCenterY()+r.height*dy-.5*h);
         return new Rectangle(x,y,w,h);
     }
     static final class Preview {
@@ -123,18 +147,36 @@ final class WholeBlotLearning {
         final Map<Band,Rectangle> boxes=new LinkedHashMap<>();
         int blocked,unchanged;
         Preview(int row){this.row=row;}
-        WholeBlotQuant.Item trial(Analysis a,int lane){
+        WholeBlotQuant.Item trial(Analysis a,int lane){return trial(a,lane,false);}
+        WholeBlotQuant.Item trial(Analysis a,int lane,boolean only){
+            check(row>=0&&row<a.rows.size()&&lane>=0&&lane<a.rows.get(row).bands.size(),"请重新选择本排泳道");
             Analysis temp=new Analysis(a.plane,a.settings,a.dark);
             temp.rows.addAll(a.snapshot());
             for(int i=0;i<a.rows.get(row).bands.size();i++){
                 Rectangle dest=boxes.get(a.rows.get(row).bands.get(i));
-                if(dest!=null)temp.rows.get(row).bands.get(i).rect=new Rectangle(dest);
+                if(dest!=null&&(!only||lane==i))temp.rows.get(row).bands.get(i).rect=new Rectangle(dest);
             }
             return WholeBlotQuant.measure(temp,row,lane);
         }
+        private void validate(Analysis a,Band b){
+            check(row>=0&&row<a.rows.size()&&a.rows.get(row).bands.contains(b)&&boxes.containsKey(b)
+                &&b.choice==Band.Choice.NONE&&!b.edited&&!b.personal&&b.background==null
+                &&b.detected!=null&&b.rect.equals(b.detected),"该道没有可用的个人建议，请重新预览");
+            Rectangle dest=boxes.get(b);Row target=a.rows.get(row);
+            check((b.gridLane==0||target.gridLaneOf(dest)==b.gridLane&&!target.excluded.get(b.gridLane))
+                &&WholeBlotLayout.inside(a,dest)&&WholeBlotLayout.clear(a,dest,b),"建议已越界、跨道或有重叠，请手动核对");
+        }
+        void decide(Analysis a,Band b,boolean accept){
+            validate(a,b);
+            if(accept){
+                b.rect=new Rectangle(boxes.get(b));b.personal=true;b.choice=Band.Choice.ACCEPT;
+                a.rows.get(row).sort();
+                for(Row r:a.rows)r.include=false;
+            }else b.choice=Band.Choice.KEEP;
+        }
         void apply(Analysis a){
             check(!boxes.isEmpty(),"未找到可应用的带框建议");
-            for(Band b:boxes.keySet())check(a.rows.get(row).bands.contains(b)&&!b.edited&&b.background==null,"带框已修改，请重试");
+            for(Band b:boxes.keySet())validate(a,b);
             for(Map.Entry<Band,Rectangle> e:boxes.entrySet()){
                 e.getKey().rect=new Rectangle(e.getValue());e.getKey().personal=true;
             }
@@ -143,9 +185,10 @@ final class WholeBlotLearning {
     }
     Preview preview(Analysis a,int row){
         check(kind.equals(kind(a)),"带框模型不兼容");
+        check(!a.rows.get(row).doublet(),"单带框经验不应用到双带合框");
         Preview p=new Preview(row);
         for(Band b:a.rows.get(row).bands){
-            if(b.detected==null||b.edited||b.background!=null||b.personal){p.blocked++;continue;}
+            if(b.detected==null||b.edited||b.background!=null||b.personal||b.choice!=Band.Choice.NONE){p.blocked++;continue;}
             Rectangle r=predict(a,b.detected);
             if(r==null||b.gridLane>0&&a.rows.get(row).gridLaneOf(r)!=b.gridLane||!WholeBlotLayout.inside(a,r)||!WholeBlotLayout.clear(a,r,b)||
                p.boxes.values().stream().anyMatch(x->x.intersects(r))){p.blocked++;continue;}

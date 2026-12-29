@@ -42,7 +42,11 @@ final class ObjectVotes {
     }
     // A round is a local ordinal of a single feedback submission. It contains no
     // coordinates or file identifier. Re-saving an old example retains its round.
-    private Boolean counted,omitted;
+    private CellOrder counted,omitted;
+    private boolean shore;
+    void shore(boolean enable){
+        if(shore!=enable){shore=enable;counted=omitted=null;}
+    }
     void add(CellCheck.Edit op){record(Collections.singletonList(op));}
     void record(List<CellCheck.Edit> edits){
         if(edits.isEmpty())return;
@@ -62,7 +66,7 @@ final class ObjectVotes {
             if(op.origin==null||op.origin.features==null)continue;
             int state=op.origin.id>0?COUNTED:OMITTED;
             int kind=state|op.choice;
-            float prior=ReviewProfile.clip(op.origin.id>0?1-op.origin.reviewRank:op.origin.rank);
+            float prior=ReviewProfile.clip(op.origin.id>0?1-op.origin.reviewRank:op.origin.reviewRank);
             int at=-1;
             for(int i=0;i<bank.size();i++){
                 Example v=bank.get(i);
@@ -72,11 +76,32 @@ final class ObjectVotes {
                 Example old=bank.get(at);
                 bank.set(at,new Example(kind,old.x,old.round,old.prior));
             }else{
-                if(bank.size()>=MAX)bank.remove(0);
                 bank.add(new Example(kind,op.origin.features,next,prior));
+                if(bank.size()>MAX)balance();
             }
         }
         counted=omitted=null;
+    }
+    // A dense image should not evict the preceding feedback rounds by itself.
+    // At capacity, reduce the most populous round and its largest decision group.
+    // The deterministic tie break preserves repeated submissions when possible.
+    private void balance(){
+        Map<Integer,Integer> count=new TreeMap<>();
+        for(Example e:bank)count.merge(e.round,1,Integer::sum);
+        int chosen=-1,largest=0;
+        for(Map.Entry<Integer,Integer> v:count.entrySet())if(v.getValue()>largest){
+            largest=v.getValue();chosen=v.getKey();
+        }
+        if(largest<=2){bank.remove(0);return;}
+        int[] groups=new int[12];
+        for(Example e:bank)if(e.round==chosen)groups[e.state|e.decision]++;
+        int at=-1,most=0,hash=0;
+        for(int i=0;i<bank.size();i++){
+            Example e=bank.get(i);if(e.round!=chosen)continue;
+            int n=groups[e.state|e.decision],h=Arrays.hashCode(e.x);
+            if(n>most||n==most&&h>hash){most=n;hash=h;at=i;}
+        }
+        bank.remove(at);
     }
     void write(DataOutputStream out)throws IOException{
         out.writeInt(bank.size());
@@ -109,29 +134,20 @@ final class ObjectVotes {
      * multiple withheld groups, the order puts more true user revisions ahead
      * of confirmations than the original ranking did. One-sided or contradictory
      * histories only affect exact repeat encounters, never promote new regions. */
-    private boolean useful(int state){
-        Set<Integer> rounds=new HashSet<>();
-        ArrayList<Example> valid=new ArrayList<>();
-        int revise=0;
-        for(Example e:bank)if(state==e.state&&e.round>0){
-            valid.add(e);rounds.add(e.round);if(e.changed())revise++;
-        }
-        if(rounds.size()<5||revise<5||valid.size()-revise<5)return false;
-        List<FeedbackRounds.Item> pairs=new ArrayList<>();
-        for(Example v:valid)pairs.add(new FeedbackRounds.Item(v.round,v.changed(),v.prior,evaluate(v.x,state,v.round)));
-        return FeedbackRounds.improves(pairs);
-    }
-    boolean canTransfer(boolean included){
+    CellOrder order(boolean included){
         if(included){
-            if(counted==null)counted=useful(COUNTED);
+            if(counted==null)counted=new CellOrder(this,COUNTED,shore);
             return counted;
         }
-        if(omitted==null)omitted=useful(OMITTED);
+        if(omitted==null)omitted=new CellOrder(this,OMITTED,shore);
         return omitted;
     }
+    boolean canTransfer(boolean included){return order(included).active();}
     String policy(){
         if(!active())return "无可用的单细胞反馈";
         boolean a=canTransfer(true),b=canTransfer(false);
+        if(order(true).rule!=null||order(false).rule!=null||order(true).personal!=null||order(false).personal!=null)
+            return "已计入 · "+order(true).status()+"。查漏 · "+order(false).status();
         if(!a&&!b)return "历史对照不足或没有改善，仅匹配相同特征";
         return "历史复核支持相似对象排序（"+(a&&b?"两类":a?"已计入":"可能漏检")+"）";
     }
@@ -142,9 +158,11 @@ final class ObjectVotes {
             for(Example e:bank)if(e.state==state&&Arrays.equals(q.features,e.x))return e.changed()?.11:-.05;
             return 0;
         }
-        return evaluate(q.features,state,-1);
+        CellOrder plan=order(q.id>0);
+        if(plan.personal!=null)return plan.personal.model.adjustment(q.features);
+        return plan.rule==null?evaluate(q.features,state,-1):plan.rule.adjustment(q.features);
     }
-    private double evaluate(float[] x,int state,int exclude){
+    double evaluate(float[] x,int state,int exclude){
         int count=0,changes=0;
         double revised=0,total=0;
         for(Example e:bank){

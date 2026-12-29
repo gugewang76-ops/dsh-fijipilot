@@ -13,22 +13,49 @@ final class WholeBlotGrid {
         final double snr,spread;
         final boolean signal;
         boolean detected,weak,excluded,tracked,edge,spill,multiple,bend,faint,conflict,noBackground;
-        boolean suggested(){return !excluded&&(signal||detected||weak);}
-        boolean priority(){return !excluded&&(conflict||noBackground||faint||weak||edge||spill||multiple||bend||signal!=detected);}
+        BlotNearby localPeak,nearby;
+        boolean usedNearby;
+        boolean extra(){return !excluded&&nearby!=null&&!suggested();}
+        String source;
+        boolean guided,unpaired;
+        boolean suggested(){return !excluded&&!unpaired&&(guided||signal||detected||weak);}
+        boolean priority(){return !excluded&&(extra()||unpaired||source!=null&&!guided||conflict||noBackground||faint||weak||edge||spill||multiple||bend||signal!=detected);}
         int decision;
         Rectangle chosen;
         Slot(Rectangle rect,double z,double support){
             candidate=rect;snr=z;spread=support;
             signal=z>=3.5&&support>=.42;
         }
-        String confidence(){return excluded?"上样表已排除":(multiple?"同道多峰，确认目标排 · ":bend?"偏离斜率 · ":spill?"邻道侧信号较高 · ":edge?"靠近排框边缘 · ":tracked?"沿斜排定位 · ":"")+(noBackground?"整框背景不足，请重框":conflict?"峰值与整框不符，净信号靠近或低于背景":faint?"远弱于同行，需核对空道或残影":weak?"同行弱峰，需复核":detected?(signal?"原有带，信号支持":"原有带，低信号"):signal?"可能漏带":"证据不足，核实空道");}
-        String status(){return excluded?"已排除":decision==0?"待核":decision<0?"已略过":chosen.equals(candidate)?"已确认":"已改框";}
+        String confidence(){
+            if(excluded)return "上样表已排除";
+            if(guided||unpaired)return source+(noBackground?" · 背景不足":conflict?" · 整框净信号弱":"");
+            return (extra()?"近峰可查 · ":nearby!=null&&conflict?"可对照近峰 · ":"")+(source==null?"":source+" · ")+(multiple?"同道多峰，确认目标排 · ":bend?"偏离斜率 · ":spill?"邻道侧信号较高 · ":edge?"靠近排框边缘 · ":tracked?"沿斜排定位 · ":"")+(noBackground?"整框背景不足，请重框":conflict?"峰值与整框不符，净信号靠近或低于背景":faint?"远弱于同行，需核对空道或残影":weak?"同行弱峰，需复核":detected?(signal?"原有带，信号支持":"原有带，低信号"):signal?"可能漏带":extra()?"常规信号不足，请排除邻带或背景":"证据不足，核实空道");}
+        String status(){return excluded?"已排除":decision==0?"待核":decision<0?"已略过":usedNearby?"已核定近峰":chosen.equals(candidate)?"已确认":"已改框";}
     }
     final Rectangle area,interior;
     final Slot[] slots;
     final int replace;
     int index;
     final Analysis owner;
+    BlotLanes laneMap;
+    String spacingLog="";
+    BlotTarget target;
+    boolean replaces(int row){return row==replace||target!=null&&target.second==row;}
+    void aim(BlotTarget.Mode mode){
+        check(target==null,"本轮已经选定目标");
+        for(Slot s:slots)check(s.decision==0||s.excluded,"请在逐道复核前选择目标");
+        if(mode==BlotTarget.Mode.SEARCH)return;
+        target=new BlotTarget(this,mode);
+        for(int i=0;i<slots.length;i++){
+            Slot s=slots[i];s.nearby=null;s.source=target.label(i+1);s.guided=target.available(i+1);
+            s.unpaired=target.pair()&&!s.guided;
+            if(!s.guided)continue;
+            s.candidate.setBounds(target.box(i+1));
+            s.conflict=s.noBackground=s.faint=s.weak=s.bend=s.edge=s.spill=s.tracked=false;
+            s.multiple=target.pair();
+        }
+        checkPeakArea();index=choose(0,false);
+    }
     WholeBlotGrid(Analysis a,Rectangle bounds,int count,int replace){
         owner=a;area=new Rectangle(bounds);a.validate(area);
         check(count>=2&&count<=128&&area.width>=count*8&&area.height>=18,"复核 2–128 道，每道至少宽 8 px，整排高至少 18 px");
@@ -116,6 +143,18 @@ final class WholeBlotGrid {
         for(int j=0;j<count;j++){
             double y=score[j]>=2?position[j]:anchor;
             int inset=safe;
+            // A sparse, sloping row may lack enough occupied lanes to infer
+            // one line. Allow a strong, broad, unambiguous local maximum to
+            // move the box. Keep the size and flag any reduced background.
+            boolean moved=false;
+            if(!track.tilted&&strong.size()>=2&&strong.size()*2<=count&&score[j]>=5&&support[j]>=.60
+                    &&track.z[j]>=4&&!track.multiple[j]&&track.width[j]>=2&&track.width[j]<=.47*h
+                    &&Math.abs(track.y[j]-position[j])<=.12*h){
+                double clamped=Math.max(safe+.5*bh,Math.min(h-safe-.5*bh,position[j]));
+                if(Math.abs(clamped-position[j])>Math.max(1.5,.04*h)){
+                    y=track.y[j];inset=Math.min(safe,h/20);moved=true;
+                }
+            }
             if(track.tilted){
                 double expected=track.at(j);
                 boolean local=track.z[j]>=2.5&&score[j]>=2.7&&support[j]>=.45
@@ -127,7 +166,7 @@ final class WholeBlotGrid {
             int left=area.x+(int)Math.round((j+.5)*pitch-.5*bw);
             slots[j]=new Slot(new Rectangle(left,top,bw,bh),score[j],support[j]);
             slots[j].tracked=track.tilted;slots[j].spill=spill[j];
-            slots[j].edge=top-interior.y<3||interior.y+h-top-bh<3||track.tilted&&Math.abs(top-interior.y+.5*bh-y)>1.5;
+            slots[j].edge=moved||top-interior.y<3||interior.y+h-top-bh<3||track.tilted&&Math.abs(top-interior.y+.5*bh-y)>1.5;
             slots[j].bend=track.tilted&&Math.abs(y-track.at(j))>track.tolerance;
             slots[j].multiple=track.multiple[j];
             int present=0;
@@ -162,6 +201,7 @@ final class WholeBlotGrid {
             s.faint=primary>0&&(s.signal||s.weak||s.detected)&&height[j]<.15*primary;
         }
         checkPeakArea();
+        if(a.settings.height==0&&area.equals(interior))BlotNearby.inspect(ip,interior,dir,floor,slots);
         index=choose(0,false);
     }
     // Peak support can come from a thin streak. Compare the full candidate
@@ -193,20 +233,17 @@ final class WholeBlotGrid {
         check(k>=0&&k!=index,"没有其他未处理的疑点，请继续逐道复核");index=k;
     }
     void exclude(String specification){
-        // Explicitly entered by the user, never inferred from low signal.
-        if(specification.trim().isEmpty())return;
-        boolean[] omitted=new boolean[slots.length];
-        for(String p:specification.trim().split("[,，、\\s]+",-1)){
-            check(p.matches("[0-9]{1,3}"),"排除道请用逗号分隔，如 1,7");
-            int n=Integer.parseInt(p);
-            check(n>0&&n<=slots.length,"排除道超出总道数");omitted[n-1]=true;
+        map(BlotLanes.simple(slots.length,specification));
+    }
+    void map(BlotLanes sheet){
+        check(target==null,"请先设置上样表再选择目标");
+        check(sheet!=null&&sheet.n==slots.length,"上样表与本排道数不一致");
+        for(Slot s:slots)check(s.decision==0||s.excluded,"请退出本轮查漏后再调整上样表");
+        for(int i=0;i<slots.length;i++){
+            Slot s=slots[i];s.excluded=sheet.omit(i+1);s.decision=s.excluded?-1:0;
         }
-        int keep=0;for(boolean b:omitted)if(!b)keep++;
-        check(keep>0,"至少保留一个可复核泳道");
-        for(int j=0;j<slots.length;j++)if(omitted[j]){
-            slots[j].excluded=true;slots[j].decision=-1;
-        }
-        index=choose(0,false);
+        BlotNearby.refresh(slots,interior.height);
+        laneMap=sheet;index=choose(0,false);
     }
     void advance(){
         for(int i=1;i<=slots.length;i++){
@@ -234,50 +271,108 @@ final class WholeBlotGrid {
     }
     int todo(){int n=0;for(Slot s:slots)if(s.decision==0)n++;return n;}
     int kept(){int n=0;for(Slot s:slots)if(s.decision>0)n++;return n;}
+    int blockingRow(Rectangle drawn,BlotTarget plan){
+        for(int row=0;row<owner.rows.size();row++){
+            if(row==replace||plan!=null&&plan.second==row)continue;
+            for(Band b:owner.rows.get(row).bands)
+                if(b.rect.intersects(drawn)||b.hitsBackground(drawn))return row;
+        }
+        return -1;
+    }
     private void validateChoice(Rectangle drawn){
         Slot s=slots[index];
         check(!s.excluded,"上样表已排除该道。如需更改，请退出查漏并修改排除道");
         if(drawn!=null){
             owner.validate(drawn);
+            if(target!=null)target.validate(index+1,drawn);
             double pos=(drawn.getCenterX()-area.x)*slots.length/area.width;
             check(pos>=index&&pos<index+1&&area.contains(drawn),"新框需在复核范围内且中心位于当前泳道");
-            for(Slot other:slots)if(other!=s&&other.chosen!=null)
+            for(Slot other:slots)if(other!=s&&other.chosen!=null){
                 check(!other.chosen.intersects(drawn),"与刚确认的条带重叠，请缩小框");
-            for(int row=0;row<owner.rows.size();row++)if(row!=replace)
-                for(Band b:owner.rows.get(row).bands)
-                    check(!b.rect.intersects(drawn)&&(b.background==null||!b.background.intersects(drawn)),
-                        "与其他排带框或手动背景重叠，先核对所选行");
+                if(other.usedNearby)check(!other.nearby.above.intersects(drawn)&&!other.nearby.below.intersects(drawn),"与已核定近峰背景重叠，请调整");
+            }
+            int collision=blockingRow(drawn,target);
+            check(collision<0,"与 R"+(collision+1)+" 的带框或手动背景重叠。请改框或在「上样与目标」中重新选行");
         }
     }
-    WholeBlotQuant.Item preview(Rectangle drawn){
+    private BlotNearby validateNearby(Rectangle drawn){
+        Slot s=slots[index];
+        BlotNearby proposal=s.nearby;
+        check(proposal!=null&&target==null&&!s.excluded&&proposal.box.equals(drawn),"近峰试框已变化，请重新查看或按普通手绘框试算");
+        check(owner.marks==null||owner.marks.count(drawn)+owner.marks.count(proposal.above)+owner.marks.count(proposal.below)==0,
+            "近峰带框或背景含疑似彩色标记，请对照原图后手动复核");
+        for(Rectangle bg:new Rectangle[]{proposal.above,proposal.below}){
+            check(area.contains(bg)&&!bg.intersects(drawn)&&blockingRow(bg,target)<0,"近峰背景与其他排冲突，请另行框选");
+            for(Slot other:slots)if(other!=s&&other.chosen!=null)
+                check(!bg.intersects(other.chosen),"近峰背景与已核定条带重叠，请另行框选");
+        }
+        return proposal;
+    }
+    WholeBlotQuant.Item preview(Rectangle drawn){return preview(drawn,false);}
+    WholeBlotQuant.Item preview(Rectangle drawn,boolean nearby){
         check(drawn!=null,"请先选择待测框");validateChoice(drawn);
         Analysis view=new Analysis(owner.plane,owner.settings,owner.dark);view.printed=owner.printed;
-        for(int j=0;j<owner.rows.size();j++)if(j!=replace)view.rows.add(owner.rows.get(j));
+        for(int j=0;j<owner.rows.size();j++)if(!replaces(j))view.rows.add(owner.rows.get(j));
         Row temp=new Row();temp.frameRisk=!area.equals(interior);temp.gridArea=new Rectangle(area);view.rows.add(temp);
-        temp.bands.add(new Band(new Rectangle(drawn),false));
+        Band active=new Band(new Rectangle(drawn),false);
+        if(nearby){BlotNearby q=validateNearby(drawn);active.setBackground(new Rectangle(q.above),new Rectangle(q.below));}
+        temp.bands.add(active);
         for(Slot slot:slots)if(slot!=slots[index]&&slot.chosen!=null)temp.bands.add(new Band(slot.chosen,false));
         return WholeBlotQuant.measure(view,view.rows.size()-1,0);
     }
-    void decide(Rectangle drawn){
+    void decide(Rectangle drawn){decide(drawn,false);}
+    void decide(Rectangle drawn,boolean nearby){
         validateChoice(drawn);Slot s=slots[index];
+        if(nearby)validateNearby(drawn);
+        s.usedNearby=nearby;
         s.chosen=drawn==null?null:new Rectangle(drawn);s.decision=drawn==null?-1:1;
         int next=choose(index+1,false);if(next>=0)index=next;
     }
+    private boolean committed;
+    int commit(){
+        check(!committed,"本轮复核已经应用");
+        Row accepted=reviewed();
+        int pos=replace;
+        if(pos<0){pos=owner.rows.size();owner.rows.add(accepted);}
+        else{
+            owner.rows.set(pos,accepted);
+            if(target!=null&&target.pair()){
+                owner.rows.remove(target.second);
+                if(target.second<pos)pos--;
+            }
+        }
+        for(Row r:owner.rows)r.include=false;
+        committed=true;return pos;
+    }
     Row reviewed(){
+        if(target!=null)target.verify(this);
         check(todo()==0,"请逐道确认或忽略，尚有 "+todo()+" 道");
         check(kept()>0,"未保留任何条带，请取消复核或重新确认");
-        Row row=new Row();row.manual=true;row.gridCount=slots.length;row.gridArea=new Rectangle(area);
+        int nearbyCount=0;
+        Row row=new Row();row.laneMap=laneMap;row.target=target;row.manual=true;row.gridCount=slots.length;row.gridArea=new Rectangle(area);
         for(int i=0;i<slots.length;i++){
             Slot s=slots[i];if(s.excluded)row.excluded.set(i+1);
             if(s.decision<0)continue;
+            if(target!=null){
+                target.validate(i+1,s.chosen);
+                if(target.available(i+1))check(s.candidate.equals(target.box(i+1)),"引导框已改变，请退出并重新选择");
+            }
             Band b=new Band(s.candidate,false);
             if(!s.candidate.equals(s.chosen))b=b.adjust(s.chosen);
-            b.gridLane=i+1;b.gridScore=s.snr;b.weakProposal=s.weak||s.faint;row.bands.add(b);
+            if(s.usedNearby){
+                check(s.nearby!=null&&s.chosen.equals(s.nearby.box),"近峰试框已过期，请重新核定");
+                b.setBackground(new Rectangle(s.nearby.above),new Rectangle(s.nearby.below));
+                b.choice=Band.Choice.ACCEPT;nearbyCount++;
+            }
+            b.gridLane=i+1;b.gridScore=s.guided||s.usedNearby?Double.NaN:s.snr;
+            b.weakProposal=s.weak||s.faint||s.usedNearby;row.bands.add(b);
         }
         row.alerts.add("逐道复核，按上样表核对原泳道号");
+        if(nearbyCount>0)row.alerts.add("已核定 "+nearbyCount+" 道近峰框及两侧背景。请核对框宽与相邻峰，改框后重新确认背景");
         if(!area.equals(interior)){row.frameRisk=true;row.alerts.add(BlotFrame.CAUTION);}
+        if(target!=null)row.alerts.add(target.mode.title+" · 原 "+target.sourceRows()+(target.pair()?"，两峰间隙计入总框，不能作单带定量":""));
         if(slots[0].tracked)row.alerts.add("按同行斜率定位，灰度来自原始像素");
-        for(Slot slot:slots)if(slot.multiple&&slot.decision>0){row.alerts.add("同道检测到不同高度的峰，已由用户指定目标带");break;}
+        for(Slot slot:slots)if(slot.multiple&&!slot.guided&&slot.decision>0){row.alerts.add("同道检测到不同高度的峰，已由用户指定目标带");break;}
         for(Slot slot:slots)if(slot.bend&&slot.decision>0){row.alerts.add("部分条带偏离同行斜率，按局部信号核对");break;}
         for(Slot slot:slots)if(slot.spill&&slot.decision>0){row.alerts.add("有泳道外侧信号偏高，请检查邻道串入");break;}
         for(Slot slot:slots)if(slot.edge&&slot.decision>0){row.alerts.add("有条带靠近排框边缘，请排查截断和背景污染");break;}

@@ -125,7 +125,7 @@ public final class Store {
             Path sample=scratch.resolve(id);
             try {
                 Files.createDirectory(sample);
-                boolean specialized="cells".equals(result.summary.get("instanceSeparation"))||result.summary.containsKey("instanceModel")||result.summary.containsKey("reviewModel");
+                boolean specialized=CellAudit.active(result)||result.summary.containsKey("instanceModel")||result.summary.containsKey("reviewModel");
                 saveTemplate(sample.resolve(specialized?"measurement-only.properties":"settings.properties"),p);
                 if(specialized)Files.write(sample.resolve("复用说明.txt"),Collections.singletonList("此处参数仅供查阅。实例算法与分合模型请从工作流另存 .fpflow，手工分合保留在本图 instances.tif。"),UTF_8,CREATE_NEW);
                 List<String> log=new ArrayList<>();
@@ -200,17 +200,28 @@ public final class Store {
                 if(CellAudit.active(result)){
                     CellAudit.Output audit=CellAudit.verify(gray,result);
                     makeCsv(sample.resolve("cell-review.csv"),meta,audit.groups);
+                    makeCsv(sample.resolve("image-edge.csv"),meta,audit.locations);
+                    if(!result.rows.isEmpty())makeCsv(sample.resolve("edge-objects.csv"),meta,audit.borders.objects(result));
+                    List<FieldEdges.Entry> pins=audit.borders.pending(result);
+                    if(!pins.isEmpty())makeCsv(sample.resolve("edge-candidates.csv"),meta,new AbstractList<Map<String,String>>(){
+                        public int size(){return pins.size();}
+                        public Map<String,String> get(int i){return pins.get(i).row();}
+                    });
                     if(!new FileSaver(audit.map).saveAsTiff(sample.resolve("cell-review.tif").toString()))
                         throw new IOException("复核状态图写入失败");
                     Files.write(sample.resolve("复核分组.txt"),Arrays.asList(
-                        "cell-review.tif 是复核来源分类图。0 为实例外，1 至 8 见 cell-review.csv 的 reviewCode。",
+                        "cell-review.tif 是复核来源分类图。0 为实例外，1 至 10 见 cell-review.csv 的 reviewCode。9 为对照轮廓，10 为粗框试画，只在本图采用时列出。",
                         "instances.tif 的像素值对应测量明细中的 id。分组表按最终编号统计，rawSum 为原始测量通道总和，pixelMean 按像素加权。",
+                        "image-edge.csv 按最终测量轮廓分全图、触边、图内三行。任一像素落在原图最外一行或一列即触边，含外扩和人工改画。角落不重复计数。触边不一定截断，图内也可能不完整。",
+                        "有实例时另存 edge-objects.csv，按 id 标明接触的图边。所有分组均保留在主表内。pixelMean 为像素加权均值，组内无像素时留空。",
+                        "有单对象待复核时另存 edge-candidates.csv。queueIndex 从 1 开始，坐标从 0 开始，includedId 为空表示未计入。未计入按建议轮廓标边，可能与已有对象重合，禁止相加。",
+                        "DAPI 组织核的 priorityMiss 和 priorityCounted 分别表示未计入和已计入中建议先查的对象，按图像证据标出，仅作导航。其余仍可能误分。列表不含一般疑点或分合建议。",
                         "自动计入中也有依据较强的对象。人工分合仅代表调整了边界。两者均不表示逐个确认目标身份。",
                         "漏检提示、主动排除、跳过意见不另增实例。操作次数和最终对象数可能不同。确认导出不会改变分组。",
                         "此表仅用于检查操作来源。按复核状态挑选的细胞可能有选择偏差，不能据此估计总体阳性率。"),UTF_8,CREATE_NEW);
                 }
                 Map<String,String> summary=new LinkedHashMap<>(meta);
-                summary.putAll(result.summary);
+                summary.putAll(CellAudit.report(result.summary));
                 if(selected!=null){
                     summary.put("checkedObjects",""+selected.chosen.size());
                     summary.put("uncheckedObjects",""+(selected.rows.size()-selected.chosen.size()));
@@ -357,7 +368,7 @@ public final class Store {
             }
         }
     }
-    private static List<String> readLine(BufferedReader in) throws IOException {
+    static List<String> readLine(BufferedReader in) throws IOException {
         String line=in.readLine();
         if(line==null) return null;
         if(line.startsWith("\ufeff")) line=line.substring(1);

@@ -16,6 +16,18 @@ final class Segments {
         w=width;h=height;n=Math.multiplyExact(w,h);
         if(w<1||h<1)throw new IllegalArgumentException("空图像");
     }
+    // A long batch may reach the next preflight before the VM has reclaimed
+    // temporary arrays of the previous field. Request one collection only on
+    // an otherwise failing check and retain the original allocation limit.
+    static boolean room(long required){
+        Runtime rt=Runtime.getRuntime();
+        if(required<0||required>rt.maxMemory())return false;
+        if(rt.maxMemory()-rt.totalMemory()+rt.freeMemory()>=required)return true;
+        interrupted();
+        rt.gc();
+        interrupted();
+        return rt.maxMemory()-rt.totalMemory()+rt.freeMemory()>=required;
+    }
     static void check(boolean ok,String message){if(!ok)throw new IllegalArgumentException(message);}
     static void interrupted(){if(Thread.currentThread().isInterrupted())throw new CancellationException();}
     BitSet pixels(Roi r){

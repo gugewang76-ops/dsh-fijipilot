@@ -43,6 +43,15 @@ public final class ExperimentDesktopTest{
                 click("labApplyQC");ok(d.a.instanceModel!=null&&!d.a.instanceModel.ordering,"preview");
                 click("labUndo");ok(d.a.instanceModel==null,"undo model");
                 click("labOpen");click("labInfo");
+                final boolean[] seen={false};
+                javax.swing.SwingUtilities.invokeLater(()->{
+                    for(java.awt.Window w:d.getOwnedWindows())if(w instanceof javax.swing.JDialog&&w.isShowing()){
+                        javax.swing.JDialog v=(javax.swing.JDialog)w;
+                        if(v.getTitle().startsWith("排序依据")&&v.getRootPane().getDefaultButton()!=null)seen[0]=true;
+                        v.dispose();
+                    }
+                });
+                click("labEvidence");ok(seen[0]&&d.a.instanceModel==null&&d.personal.list.size()==1,"read-only report");
             });
             shot("library");
             ui(()->{

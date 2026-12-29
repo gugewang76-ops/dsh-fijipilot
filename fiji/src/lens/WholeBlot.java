@@ -26,8 +26,21 @@ final class WholeBlot {
         }
     }
     static final class Band {
-        Rectangle rect,background;
+        Rectangle rect,background,lowerBackground;
+        int reviewedSide; // -1 upper, +1 lower, 0 ordinary background
+        boolean hitsBackground(Rectangle other){
+            return background!=null&&background.intersects(other)||lowerBackground!=null&&lowerBackground.intersects(other);
+        }
+        void setBackground(Rectangle top,Rectangle bottom){
+            check(bottom==null||top!=null,"两侧复核背景不完整");
+            background=top==null?null:new Rectangle(top);
+            lowerBackground=bottom==null?null:new Rectangle(bottom);reviewedSide=0;
+        }
         boolean edited,personal,override;
+        int clue=-1;
+        // A row-wide application is intentionally not a human label.
+        enum Choice { NONE, ACCEPT, KEEP, REDRAW }
+        Choice choice=Choice.NONE;
         int gridLane;double gridScore=Double.NaN;
         boolean weakProposal;
         Rectangle detected;
@@ -36,11 +49,16 @@ final class WholeBlot {
             if(!manual)detected=new Rectangle(area);
         }
         Band adjust(Rectangle area){
-            Band b=new Band(area,true);b.gridLane=gridLane;b.gridScore=gridScore;b.weakProposal=weakProposal;b.override=personal||override;b.detected=detected==null?null:new Rectangle(detected);return b;
+            Band b=new Band(area,true);b.clue=clue;b.gridLane=gridLane;b.gridScore=gridScore;b.weakProposal=weakProposal;b.override=personal||override||choice!=Choice.NONE;
+            if(b.override)b.choice=detected!=null&&detected.equals(area)?Choice.KEEP:Choice.REDRAW;
+            b.detected=detected==null?null:new Rectangle(detected);return b;
         }
-        Band copy(){Band b=new Band(rect,edited);
-            b.detected=detected==null?null:new Rectangle(detected);b.personal=personal;b.override=override;b.gridLane=gridLane;b.gridScore=gridScore;b.weakProposal=weakProposal;
-            if(background!=null)b.background=new Rectangle(background);return b;}
+        Band copy(){Band b=new Band(rect,edited);b.clue=clue;
+            b.detected=detected==null?null:new Rectangle(detected);b.personal=personal;b.override=override;b.choice=choice;b.gridLane=gridLane;b.gridScore=gridScore;b.weakProposal=weakProposal;
+            b.setBackground(background,lowerBackground);b.reviewedSide=reviewedSide;return b;}
+        String method(){
+            return background==null?"strips":lowerBackground!=null?"reviewed_pair":reviewedSide<0?"reviewed_upper":reviewedSide>0?"reviewed_lower":"manual";
+        }
     }
     static final class Row {
         final List<Band> bands=new ArrayList<>();
@@ -50,12 +68,16 @@ final class WholeBlot {
         int gridCount;
         Rectangle gridArea;
         final BitSet excluded=new BitSet();
+        BlotLanes laneMap;
+        BlotTarget target;
+        boolean doublet(){return target!=null&&target.pair();}
+        String sample(int lane){return laneMap==null||lane<=0?"":laneMap.code(lane);}
         int gridLaneOf(Rectangle rect){
             if(gridArea==null||!gridArea.contains(rect.getCenterX(),rect.getCenterY()))return 0;
             return 1+(int)((rect.getCenterX()-gridArea.x)*gridCount/gridArea.width);
         }
         Row copy(){
-            Row row=new Row();row.include=include;row.manual=manual;row.reserve=reserve;row.frameRisk=frameRisk;row.excluded.or(excluded);row.gridCount=gridCount;row.gridArea=gridArea==null?null:new Rectangle(gridArea);row.relative=relative;row.alerts.addAll(alerts);
+            Row row=new Row();row.laneMap=laneMap;row.target=target;row.include=include;row.manual=manual;row.reserve=reserve;row.frameRisk=frameRisk;row.excluded.or(excluded);row.gridCount=gridCount;row.gridArea=gridArea==null?null:new Rectangle(gridArea);row.relative=relative;row.alerts.addAll(alerts);
             for(Band b:bands)row.bands.add(b.copy());
             return row;
         }
@@ -71,10 +93,26 @@ final class WholeBlot {
         final Settings settings;
         final boolean dark;
         boolean confirmDirection,printed;
+        Rectangle panel;
         final List<Row> rows=new ArrayList<>();
         final List<BlotLead> leads=new ArrayList<>();
+        final List<BlotWatch.Spot> spots=new ArrayList<>();
         final List<String> alerts=new ArrayList<>();
-        Analysis(ImagePlus plane,Settings s,boolean dark){this.plane=plane;this.settings=s.copy();this.dark=dark;}
+        final BlotColor marks;
+        Analysis(ImagePlus plane,Settings s,boolean dark){
+            this.plane=plane;this.settings=s.copy();this.dark=dark;
+            marks=BlotColor.read(plane);if(marks!=null)alerts.add(marks.warning());
+        }
+        Analysis(Analysis a){
+            plane=a.plane;settings=a.settings.copy();dark=a.dark;marks=a.marks;
+            printed=a.printed;confirmDirection=a.confirmDirection;
+            panel=a.panel==null?null:new Rectangle(a.panel);
+            rows.addAll(a.snapshot());
+        }
+        int initialRow(){
+            for(int i=0;i<rows.size();i++)if(!rows.get(i).reserve)return i;
+            return -1;
+        }
         int firstRow(){
             for(int i=0;i<rows.size();i++)if(!rows.get(i).reserve)return i;
             int best=0;
@@ -105,6 +143,8 @@ final class WholeBlot {
         final int w,h,step;
         final float[] values;
         final boolean dark,ambiguous,frame,reversed,printed;
+        final BlotMargin margin;
+        final Rectangle panel;
         final int tilt;
         final double peak;
         Grid(ImagePlus plane,Settings s) {
@@ -121,11 +161,13 @@ final class WholeBlot {
                 check(Double.isFinite(sum),"整膜含非有限像素，请检查原图");
                 values[y*w+x]=(float)(sum/((y1-y*step)*(x1-x*step)));
             }
-            float[] column=new float[h];
+            panel=BlotCaption.detect(values,w,h,step,ip.getBitDepth());
+            int first=panel==null?0:panel.y/step,length=panel==null?h:panel.height/step;
+            float[] column=new float[length];
             for(int x=0;x<w;x++){
-                for(int y=0;y<h;y++)column[y]=values[y*w+x];
+                for(int y=0;y<length;y++)column[y]=values[(y+first)*w+x];
                 Arrays.sort(column);
-                for(int y=0;y<h;y++)values[y*w+x]-=column[h/2];
+                for(int y=0;y<h;y++)values[y*w+x]=panel==null||panel.contains(x*step,y*step)?values[y*w+x]-column[length/2]:0;
             }
             float[] sorted=values.clone();Arrays.sort(sorted);
             int k=values.length/1000;
@@ -139,7 +181,8 @@ final class WholeBlot {
             List<Rectangle> strokes=BlotAnnotation.detect(ip,dark);
             printed=!strokes.isEmpty();
             if(printed)BlotAnnotation.omit(strokes,values,w,h,step);
-            frame=BlotTilt.clearFrame(values,w,h,top);
+            margin=BlotMargin.mask(values,w,h,top);
+            frame=BlotTilt.clearFrame(values,w,h,top)||margin!=null;
             if(frame||printed){
                 float[] masked=values.clone();Arrays.sort(masked);
                 top=masked[masked.length-1-k];
@@ -154,12 +197,16 @@ final class WholeBlot {
         check(plane!=null&&plane.getProcessor()!=null&&plane.getStackSize()==1&&plane.getBitDepth()!=24,"请选择单一灰度平面");
         Grid g=new Grid(plane,s);
         Analysis a=new Analysis(plane,s,g.dark);
+        BlotLevels levels=BlotLevels.inspect(plane);
+        if(levels.step>0)a.alerts.add(levels.alert());
         a.confirmDirection=g.ambiguous;
-        a.printed=g.printed;
+        a.printed=g.printed;a.panel=g.panel;
+        if(g.panel!=null)a.alerts.add(BlotCaption.WARNING);
         if(g.printed)a.alerts.add(BlotAnnotation.WARNING);
         if(g.ambiguous)a.alerts.add(g.reversed?"极端像素与局部条带方向相反，按局部对比预览，请确认明暗":"明暗方向不确定，请核对原始像素");
         if(g.tilt!=0)a.alerts.add("斜排定位 · 全宽高度差约 "+(g.tilt*g.step)+" px，条带框及测量保留原坐标");
-        if(g.frame)a.alerts.add("检测到近乎连续的图框，定位时已忽略外框线");
+        if(g.margin!=null)a.alerts.add(g.margin.note(g.step));
+        else if(g.frame)a.alerts.add("检测到近乎连续的图框，定位时已忽略外框线");
         if(g.peak>0){
             double[] vertical=new double[g.h];
             for(int j=0;j<g.values.length;j++)vertical[j/g.w]+=g.values[j]/g.w;
@@ -185,14 +232,16 @@ final class WholeBlot {
                 if(a.rows.size()==32){a.alerts.add("仅列出信号较强的 32 行");break;}
             }
             supplement(g,vertical,strongest,s,a);
-            int streaks=0;
+            int streaks=0,marginRows=0;
             for(Iterator<Row> it=a.rows.iterator();it.hasNext();){
                 Row row=it.next();
+                if(g.margin!=null&&g.margin.followsEdge(g,row)){marginRows++;it.remove();continue;}
                 if(uniformStripe(g,row)){
                     if(streaks++<4)a.alerts.add("Y≈"+(int)row.bounds().getCenterY()+" 近连续横纹，未分道。饱和条带请手动画排核对");
                     it.remove();
                 }
             }
+            if(marginRows>0)a.alerts.add("有 "+marginRows+" 处窄峰沿外框起伏，请检查原图边缘，必要时手绘");
             a.rows.sort(Comparator.comparingDouble(r->r.bounds().getCenterY()));
             for(int k=1;k<a.rows.size();k++){
                 Row top=a.rows.get(k-1),bottom=a.rows.get(k);
@@ -272,6 +321,8 @@ final class WholeBlot {
             Arrays.sort(support);
             row.reserve=row.relative<.30||support.length<3||support[support.length/2]<.16||
                 accepted<support.length*.5;
+            String caution=row.reserve?null:BlotSeam.review(a.plane.getProcessor(),a.dark,row);
+            if(caution!=null){row.reserve=true;row.alerts.add(caution);}
             if(row.reserve)row.alerts.add("备查行，核对背景、弱带和 Marker");
         }
     }
@@ -379,6 +430,10 @@ final class WholeBlot {
             if(q>score){score=q;best=precise;}
         }
         if(best==null)return coarse;
+        if(BlotPlateau.prefersWide(g,s,coarse,best)){
+            coarse.alerts.add("细分峰之间信号连续，保留宽带。核对泳道数和弱带，必要时点整排查漏");
+            return coarse;
+        }
         best.alerts.add("窄间隙分峰，请核对粘连或拖尾");
         return best;
     }

@@ -1,0 +1,18 @@
+FP-Mosaic-1 / DAPI tissue nuclei
+Original local detector developed for this FijiPilot research preview.
+Trained with 73 native 512 x 512 DAPI image tiles and approximate nuclear
+regions extracted from the red and blue annotation panels of DeepLIIF,
+with 36 other native tiles used for development.
+Source: Ghahremani et al., DeepLIIF, https://zenodo.org/records/4751737
+Reference: https://doi.org/10.1038/s42256-022-00471-x
+Data license: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+Changes: input-channel extraction, intensity scaling, geometric and intensity
+augmentation, processing into connected regions, derived training targets,
+new network training and numerical conversion for local inference.
+Order and review forests (mosaic-counted, mosaic-outside and mosaic-pair)
+use out-of-fold detections from four grouped runs on the same 73 tiles.
+Four different seed settings on one detector are used for optional review
+of split/merge cases. They are not independent sources of evidence.
+No original author weights or clinical interpretations are included.
+Separate acquisitions are not guaranteed to represent separate donors.
+Use only for manually reviewed scientific image measurements.

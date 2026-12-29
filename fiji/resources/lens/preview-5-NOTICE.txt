@@ -1,0 +1,15 @@
+FijiPilot 0.9.1-preview.5 - FP-Culture-1 interaction aid
+culture-caution.bin
+
+Training source: HeLaCytoNuc (2024) by Trina De, Adrian Urbanski,
+Subasini Thangamani, Maria Wyrzykowska and Artur Yakimovich.
+https://doi.org/10.14278/rodare.3001
+CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+
+The 72 decision trees were fitted on numeric descriptors of candidate
+interfaces in public image pairs with expert and machine-derived
+reference labels. We compared the majority identity and matching
+of contours before and after a hypothetical edit. The output requests
+additional review of certain alternatives. It cannot approve or reject
+an edit, change an instance, or estimate an individual probability.
+No source images or individual training records are included.

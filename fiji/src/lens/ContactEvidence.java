@@ -20,7 +20,7 @@ final class ContactEvidence {
         w=a.gray.getWidth();h=a.gray.getHeight();
         this.labels=ids;
         map=a.cellOutput.contact;
-        nu=CellPlan.reference(a,true);
+        nu=CellPlan.locator(a,true);
         body=field.body;typical=field.typical;
         gate=Math.max(.00001,ReviewProfile.Field.value(a.cellOutput.summary,"seedNuclearGate",1));
         bgate=field.gate;

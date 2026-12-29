@@ -200,8 +200,7 @@ final class SplitProfile {
     static int[] partition(ImageProcessor ip,ByteProcessor mask,int n,double low,Result result){
         int w=ip.getWidth(),h=ip.getHeight(),count=ip.getPixelCount();
         interrupt();
-        Runtime runtime=Runtime.getRuntime();
-        if(20L*count+8L*n>runtime.maxMemory()-runtime.totalMemory()+runtime.freeMemory())
+        if(!Segments.room(20L*count+8L*n))
             throw new IllegalArgumentException("粘连分割可用内存不足，请先裁剪图像或提高 Fiji 内存");
         long[] order=relief(ip,mask,n,low,result);
         if(order==null)return new int[count];

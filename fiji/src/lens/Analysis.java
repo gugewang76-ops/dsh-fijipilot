@@ -20,6 +20,7 @@ final class Analysis {
     final Deque<Snapshot> history=new ArrayDeque<>();
     Result result,instanceStart;
     List<BoundaryAdvisor.Hint> advisory;
+    boolean nuclearDisagreement;
     void decisions(){
         CellAudit.describe(result);
         result.boundaryReview.clear();
@@ -28,7 +29,7 @@ final class Analysis {
         for(BoundaryAdvisor.Hint hint:kept)result.boundaryReview.add(decision("keep",hint));
     }
     static String decision(String choice,BoundaryAdvisor.Hint h){
-        return choice+"\t"+(h.split?"split":"merge")+"\t"+h.x+"\t"+h.y+"\t"+(h.visual>=0?(h.feedback!=0?"context_and_feedback":"context"):(h.personal?"experience":"geometry"))+"\t"+(h.prompt.isEmpty()?"":h.prompt+" · ")+h.reason;
+        return choice+"\t"+(h.split?"split":"merge")+"\t"+h.x+"\t"+h.y+"\t"+(h.viewScale>0?"nuclear_scale_"+h.viewScale+(h.feedback!=0?"_with_feedback":""):h.orderOnly?(h.centreCheck?(h.sample!=null&&h.sample.group==VisitPreference.MEMBRANE?"membrane_centres":"tissue_review_centres"):h.contrast?"nuclear_sensitivity":"tissue_review")+(h.feedback!=0?"_with_feedback":""):h.contrast?(h.feedback!=0?"nuclear_comparison_with_feedback":"nuclear_comparison"):h.place!=null&&h.place.moved()?"context_and_preference_order":h.visual>=0?(h.feedback!=0?"context_and_feedback":"context"):(h.personal?"experience":"geometry"))+"\t"+(h.prompt.isEmpty()?"":h.prompt+" · ")+h.reason+h.evidenceNote();
     }
     PairPlan.Plane second;
     CellPlan cellPlan;
@@ -46,14 +47,18 @@ final class Analysis {
     void keep(BoundaryAdvisor.Hint hint){
         Segments.check(hint.stillFits(result),"实例已变动，请重新查找建议");
         saveUndo();kept.add(hint);decisions();
-        events.add("保留原状 · "+hint.title()+" · 待确认反例");
+        events.add("保留原状 · "+hint.title()+hint.evidenceNote()+" · 待确认反例");
     }
     void adjust(BoundaryAdvisor.Hint hint,Roi stroke){
         Segments.check(hint.stillFits(result),"实例已变动，请重新查找建议");
+        if((hint.viewScale>0||hint.centreCheck)&&!hint.split&&hint.locationOnly())
+            Segments.check(stroke!=null&&stroke.getType()==Roi.POINT&&stroke.getPolygon().npoints==2,
+                "仅提示位置，请用多点工具在两个待核对象内各点一次");
         InstanceChange edit=new InstanceChange(this,hint.split,stroke);edit.original=hint;edit.review=decision("redraw",hint);
         Result next=edit.apply(this,result);
         Segments.check(!hint.stillFits(next),"标记没有修正当前建议位置，请核对后再试");
         if(!hint.split){
+            if(hint.viewScale>0||hint.centreCheck)Segments.check(next.rows.size()==result.rows.size()-1,"仅能改动当前两个对象。请核对标记内有无第三个对象");
             ImageProcessor after=next.instances.getProcessor();
             Segments.check(after.getf(hint.first[0])==after.getf(hint.second[0]),"请同时标记建议中的两个相邻对象");
         }
@@ -70,7 +75,7 @@ final class Analysis {
         saveUndo();kept.removeIf(q->!q.stillFits(next));if(instanceEdits.isEmpty())instanceStart=result;instanceEdits.add(edit);result=next;result.stages=stages;decisions();
         result.visionChecks=vision!=null&&reviewInfo!=null?reviewInfo.zones:Collections.emptyList();
         if(!result.suspects.isEmpty())result.warnings.add("计数疑点 "+result.suspects.size()+" 处，位置基于自动结果");
-        events.add((edit.hint==null?"手动":"确认建议 · ")+(split?"分开":"合并")+" · "+before+" → "+result.rows.size()+" · "+detail+" · 仅本图");
+        events.add((edit.hint==null?"手动":"确认建议 · ")+(split?"分开":"合并")+" · "+before+" → "+result.rows.size()+" · "+detail+(edit.hint!=null?edit.hint.evidenceNote():edit.original!=null?edit.original.evidenceNote():"")+" · 仅本图");
     }
     void resetCounts(){
         saveUndo();instanceEdits.clear();kept.clear();cellEdits.clear();editExperiment="";
@@ -104,6 +109,8 @@ final class Analysis {
         }
         compute();
     }
+    static final String WB_PLACEHOLDER="图像小于默认布局且无法稳定估计。当前单框仅占位。请手动设置泳道与框，或打开整膜扫描。";
+    boolean wbPlaceholder(){return wb()&&recognitionWarnings.contains(WB_PLACEHOLDER);}
     final List<String> recognitionWarnings=new ArrayList<>();
     final Map<String,String> comparisons=new LinkedHashMap<>();
     void estimate(){
@@ -150,6 +157,7 @@ final class Analysis {
             throw new IllegalArgumentException("位深与方案不匹配，需另行复核");
         p.expectedBits=gray.getBitDepth();
         events.add("source="+src.getTitle()+" id="+sourceId+" C="+p.channel+" Z="+z+" T="+t+" depth="+p.expectedBits);
+        ExactPlanes.mention(this);
         if(src.getNSlices()>1||src.getNFrames()>1)events.add("仅测当前 Z/T 平面");
         if(wb()){
             if(p.autoBands)estimate();else regions.addAll(Engine.bands(gray,p));
@@ -203,6 +211,7 @@ final class Analysis {
             if(item.getBounds().width!=p.boxW||item.getBounds().height!=p.boxH)
                 throw new IllegalArgumentException("请保持等大框。需要改尺寸时用「照此框统一」");
             item.setName(regions.get(index).getName());
+            if(index<p.rows*p.lanes)recognitionWarnings.remove(WB_PLACEHOLDER);
         }else if(index==1){
             if(p.region.equals("manual")&&!locked.contains(0))throw new IllegalArgumentException("请先在工作图手绘目标区域，再取背景");
             if(regions.isEmpty())regions.add(new Roi(0,0,gray.getWidth(),gray.getHeight()));
@@ -216,6 +225,7 @@ final class Analysis {
     void detect(){
         int n=p.lanes*p.rows;
         List<Roi> next=Engine.bands(gray,p);
+        if(regions.isEmpty())recognitionWarnings.remove(WB_PLACEHOLDER);
         for(int i:locked)if(i<n&&i<regions.size()&&i<next.size())next.set(i,regions.get(i));
         List<Roi> old=new ArrayList<>(regions);regions.clear();regions.addAll(next);
         if(old.size()==2*n){
@@ -239,7 +249,7 @@ final class Analysis {
         if(instanceModel!=null)result=instanceModel.apply(this,result);
         instanceStart=instanceEdits.isEmpty()?null:result;
         for(InstanceChange change:instanceEdits)result=change.apply(this,result);
-        result.stages=stages;
+        result.stages=stages;ExactPlanes.write(this);
         for(BoundaryAdvisor.Hint hint:kept)Segments.check(hint.stillFits(result),"保留意见对应的对象已变更，请在建议页撤销后调整设置");
         if(vision!=null){
             if(reviewInfo!=null)reviewInfo.record(result);
@@ -254,6 +264,7 @@ final class Analysis {
         if(wb()){
             int n=p.lanes*p.rows;
             if(regions.size()==n&&result.outlines.size()==n)regions.addAll(cloneAll(result.outlines));
+            if(wbPlaceholder()){result.rows.clear();result.summary.clear();return;}
             if(p.rows==2){
                 StringJoiner ratios=new StringJoiner(" / ");
                 for(Map<String,String> row:result.rows){String v=row.get("ratio");ratios.add(v==null||v.isEmpty()?"—":String.format(Locale.ROOT,"%.3f",Double.parseDouble(v)));}
@@ -279,6 +290,7 @@ final class Analysis {
         result.summary.put("z",String.valueOf(z));result.summary.put("t",String.valueOf(t));
     }
     void requireReady(){
+        if(wbPlaceholder())throw new IllegalArgumentException(WB_PLACEHOLDER);
         if(!wb()&&p.background&&regions.size()<2)throw new IllegalArgumentException("缺少背景选区");
         if(!wb()&&p.region.equals("manual")&&!locked.contains(0))throw new IllegalArgumentException("请先绘制本图的目标区域");
         if(result==null||!p.pair.equals(result.pairRule))throw new IllegalArgumentException("请先计算预览");
@@ -296,6 +308,7 @@ final class Analysis {
             c.setStrokeWidth(1.5);o.add(c);
         }
         if(wb()){
+            BlotColor marks=BlotColor.read(gray);if(marks!=null)marks.overlay(o);
             java.awt.Font label=new java.awt.Font("SansSerif",java.awt.Font.BOLD,11);
             int n=p.lanes*p.rows;
             for(int i=0;i<n;i++){

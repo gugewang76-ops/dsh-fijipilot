@@ -1,25 +1,36 @@
-# 像析 · FijiPilot 0.9.0
+# 像析 · FijiPilot 0.9.1
 
-用 DeepSeek Harness 控制同一台电脑上已经打开的 Fiji / ImageJ。可在 DSH 里选图、改参数、看读数，在 Fiji 工作副本上检查原图、调整 ROI 和阈值、确认批量处理。桌面端内置轻量模型，不需要另外安装 Python、CUDA 或下载权重。
+像析让 DeepSeek Harness（DSH）连接同一台电脑上正在运行的 Fiji / ImageJ。用 DSH 选图、发起预览、查看摘要，在 Fiji 直接改 ROI、调阈值、检查原始像素、保存模板和复核整批结果。分割和测量可以离线运行，无需 Python 或显卡。
 
-**科研辅助版，自动结果需要人工核定。** 弱染、不规则细胞、粘连和整膜排版均可能造成漏检或误判。实测肺组织 proSPC 弱标记组只匹配到 40/91 个参考对象，HeLa 专家标注组整细胞 F1 为 0.729。WB 灰度复算一致，拼版中仍有漏带和同位置重复检出。请保留人工复核，勿用于临床判断。组织模型仅限非商业研究。请先看[验证结果与局限](VALIDATION.md)、[数据去向](PRIVACY.md)和[研究数据及模型署名](THIRD_PARTY.md)。
+**供科研辅助，自动结果需要人工核定。** 肺组织 proSPC 弱信号在一组 21 张既有图中只匹配到 **44 / 91**。粘连可能少算，断膜可能多算。WB 的自动候选和单带提示都可能选错峰。请检查未提示区域、保留原图与复核记录。标明非商业的组织模型仅限非商业研究。不可用于临床判断。
 
-[安装包与校验值](https://github.com/gugewang76-ops/dsh-fijipilot/releases/tag/v0.9.0) · [详细操作指南](GUIDE.md) · [常见问题](GUIDE.md#常见问题)
+[下载 0.9.1 和校验文件](https://github.com/gugewang76-ops/dsh-fijipilot/releases/tag/v0.9.1) · [分步操作](GUIDE.md) · [实测与失败案例](VALIDATION.md) · [数据去向](PRIVACY.md) · [署名与限制](THIRD_PARTY.md)
 
-## 第一次使用
+## 第一次连接或从旧版升级
 
-1. 在 DSH 插件市场中搜索「像析」或 `dsh-fijipilot`。若所在市场尚未同步，可直接用下方命令安装预编译包。使用与当前工作区相同的 DSH 配置。
-2. 在 DSH 的工作区打开「像析」，点「下载配套 JAR」。也可以从同一发布页下载 `FijiPilot_Assistant.jar`。将它放入 Fiji 安装目录下的 `plugins` 文件夹，只保留一份像析助手。第一次安装或更新后重启 Fiji。
-3. 在 Fiji 选择 **Plugins → FijiPilot → FijiPilot Assistant**。进入「助手」，点「启用 DSH 连接」。在 DSH 点「刷新」看到“Fiji 已连接”后选图。之后可直接复用这个 Fiji 进程。
-4. 首次试用，先点「打开 IF 合成示例」或「打开 WB 合成示例」。真实图片请先在 Fiji 打开，确认通道、Z/T 位置、像素尺寸和位深。数据更适合在同机、同一系统用户下处理。
+1. 通过 DSH 社区插件市场安装或更新像析。也可从上面的发布页下载 `dsh-fijipilot-0.9.1.tgz`，在它所在的目录执行下面的命令。
+2. 在像析面板点「下载配套 JAR」，或从同一发布页取得 `FijiPilot_Assistant.jar`。关闭 Fiji，把原助手备份到插件目录以外，放入新助手到 Fiji 的 `plugins` 目录，只留一个版本。启动 Fiji。首次安装和换版需要重启，后续可复用已打开的进程。已有工作请先保存。
+3. 在 Fiji 点 **Plugins → FijiPilot → FijiPilot Assistant**，打开「助手」，点「启用 DSH 连接」。在 DSH 点「刷新」，核对本地连接与两端版本。建议两端都用 0.9.1。
+4. 先用 IF 或 WB 合成示例熟悉控件。分析自己的图时，在 Fiji 打开原始数据，核对通道、位深、层面、时间和标尺。进入专用复核页后可留在 Fiji 完成余下步骤。
 
 ```sh
-dsh plugin add https://github.com/gugewang76-ops/dsh-fijipilot/releases/download/v0.9.0/dsh-fijipilot-0.9.0.tgz
+dsh plugin add ./dsh-fijipilot-0.9.1.tgz
 ```
 
-插件声明的宿主范围为 `>=0.3.0-rc.4 <0.4.0`。建议两端都使用 0.9.0。DSH 若部署在另一台服务器，无法直接连接你电脑上的 Fiji。需要离线使用时，单独安装 JAR 即可在 Fiji 使用本地分析和复核。
+宿主声明范围为 `>=0.3.0-rc.4 <0.4.0 || 0.4.0-rc.1`。请在同机、同一系统账户下使用。远端 DSH 无法用本地回环连接个人电脑的 Fiji。也可以只安装助手，独立使用本地分析功能。个人反馈、研究图和 Fiji 程序均不随安装包提供。
 
-## 选择分析方式
+## 0.9.1 推荐先试的四件事
+
+| 目标 | 在 Fiji 中操作 | 实测与边界 |
+|---|---|---|
+| 弱 proSPC 查漏 | 「个人模型 → 肺组织 proSPC 2」，按真实通道选 DAPI 与 proSPC。查看未计入候选，手点目标内部试画，再核对周边。 | 在 31 张旧图中，用标注生成的偏心内部点试画，匹配从 242 提高至 501 / 704。点位来自参考标注，不能当作全自动成绩。 |
+| 粘连细胞 | 亮膜包住暗细胞时，手选「亮膜整细胞」。在「分合建议」查找边界并显示备查。用双点、画线或手选相邻对象决定怎么改。 | 新来源的 5 段上皮组织影像取 15 帧，在有标注的范围内实例 F1 为 0.784。细胞中心分歧只标位置。未定计数留空，不能填 0。 |
+| 学习本人的纠错顺序 | 按实验与通道选择个人库，明确采纳、修改或拒绝，再点「学习本图复核」。换图用「只排复核顺序」，查看「排序依据」。 | 仅浏览、跳过、撤销不作为新反例。用真实图的标注模拟反馈时，跨图排序没有稳定获益。证据不足时保持原序。 |
+| WB 漏带和灰度 | 「整膜扫描与查漏 → 单带复查」。并排核对原框、试算框、逐行均值和两侧背景。手调后重新试算、确认，再逐行勾选。 | 24 张图的 277 处弱带粗读位置，初扫覆盖 88 处，模拟确认所有允许的提示后覆盖 196 处。缺少专家逐带标注，不能由此推断准确率。 |
+
+另可手选 U2OS 配对整细胞、多尺度 DAPI 核、含核外扩估计区，或在 WB 中逐道选峰。测量通道可与定位通道不同。32 位灰度的整细胞与核区测量保留原始小数和负值。显示拉伸与定位副本不用于代替原始读数。
+
+## 更多分析方式
 
 | 目标 | 从哪里开始 | 需要确认 |
 | --- | --- | --- |
@@ -51,8 +62,8 @@ dsh plugin add https://github.com/gugewang76-ops/dsh-fijipilot/releases/download
 
 FijiPilot connects a local DeepSeek Harness workspace to a Fiji process on the same computer. Install the release tarball with the command above. Put `FijiPilot_Assistant.jar` in Fiji's `plugins` directory and restart Fiji once. Choose **Plugins → FijiPilot → FijiPilot Assistant**, open **助手** and select **启用 DSH 连接**. Refresh the FijiPilot workspace. The analysis interface is in Chinese.
 
-The plugin supports interactive Western blot densitometry and immunofluorescence measurements, single-cell review, paired channels and reusable workflows. Inspect proposals against the original acquisition before accepting results. Manual review is required. In one lung tissue benchmark only 40 of 91 weakly labelled proSPC objects matched. Crowded cells and blot panels can produce both missed and duplicate detections. Research use only. Tissue-specific models are for non-commercial research only. See [validation](VALIDATION.md), [privacy](PRIVACY.md) and [credits](THIRD_PARTY.md). The release contains the compiled client and companion. No research images or personal profiles are bundled.
+The plugin supports interactive Western blot densitometry and immunofluorescence measurements, single-cell review, paired channels and reusable workflows. Inspect proposals against the original acquisition before accepting results. Manual review is required. On 21 previously examined lung fields, 40 of 91 weakly labelled proSPC objects matched with the tissue method and 44 matched with the optional second specialist model. Precision fell from 82.5% to 79.1%. Crowded cells and blot panels can produce both missed and duplicate detections. Research use only. Tissue-specific models are for non-commercial research only. See [validation](VALIDATION.md), [privacy](PRIVACY.md) and [credits](THIRD_PARTY.md). The release contains the compiled client and companion. No research images or personal profiles are bundled.
 
-## 复核实现
+## 构建与验证
 
-本仓库提供 DSH 端源文件、编译后的客户端、Fiji 助手源码、模型权重和测试。下载使用请选发布页的预编译文件。开发者可按[构建及测试说明](BUILD.md)复现基础回归。项目未声明通用开源许可，第三方数据和模型按各自的许可使用。
+发布页提供配套插件、助手、示例模板与 SHA-256。开发者可按[构建及测试说明](BUILD.md)复核源码。项目未声明通用开源许可，第三方数据与模型按各自许可使用。

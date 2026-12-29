@@ -20,7 +20,7 @@ final class ShapeModel {
         String prefix=c!=null&&c.irregular?"irregular-n":"cells-n";
         if(c!=null&&c.smart){
             String used=a.cellOutput==null?"":a.cellOutput.summary.get("seedAlgorithm");
-            prefix="FP-Culture-1".equals(used)?"culture1-n":"FP-Tissue-2".equals(used)?"tissue2-n":
+            prefix=MembraneCells.NAME.equals(used)?"membrane1-m":ScaleCells.U2OS.equals(used)?"u2os1-n":ShoreCells.NAME.equals(used)?"prospc2-n":ProSpc.NAME.equals(used)?"prospc1-n":c.compact?c.method+"-n":"FP-Culture-1".equals(used)?"culture1-n":"FP-Tissue-2".equals(used)?"tissue2-n":
                    "FP-Broad-1".equals(used)?"broad1-n":"routed-seed-n";
         }
         return "if-"+(c==null?(a.p.dense?"dense":"nuclei"):prefix+c.nucleus+"-b"+c.body)

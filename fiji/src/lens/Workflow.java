@@ -14,8 +14,8 @@ final class Workflow {
     static final int LIMIT=100,MAX=4*1024*1024;
     static final Map<String,String> names=new LinkedHashMap<>();
     static{
-        String[] keys={"VISION","INSIDE","AUTO","MANUAL","FULL","BG","NOBG","THRESH","FILTER","WB","CHECK","MEASURE","open","close","fill","largest","shrink","expand","CELLS","SHAPE","ADVISE","TRIAGE","PAIR","UNPAIR","RANK"};
-        String[] values={"视觉分割","限区视觉分割","逐图亮前景","手绘范围","整图范围","手绘背景","清除背景","荧光阈值","颗粒筛选","WB 布局","暂停核对","记录读数","开运算","闭运算","填充孔洞","保留最大区域","内缩 1 px","外扩 1 px","核引导整细胞","应用分合经验","逐处建议（0.7）","分级建议（停下复核）","双通道定量","取消双通道","按经验排序"};
+        String[] keys={"VISION","INSIDE","AUTO","MANUAL","FULL","BG","NOBG","THRESH","FILTER","WB","CHECK","MEASURE","open","close","fill","largest","shrink","expand","CELLS","SHAPE","ADVISE","TRIAGE","PAIR","UNPAIR","RANK","NUCDIFF"};
+        String[] values={"视觉分割","限区视觉分割","逐图亮前景","手绘范围","整图范围","手绘背景","清除背景","荧光阈值","颗粒筛选","WB 布局","暂停核对","记录读数","开运算","闭运算","填充孔洞","保留最大区域","内缩 1 px","外扩 1 px","核引导整细胞","应用分合经验","逐处建议（0.7）","分级建议（停下复核）","双通道定量","取消双通道","按经验排序","核分歧对照（停下复核）"};
         for(int i=0;i<keys.length;i++)names.put(keys[i],values[i]);
     }
     static boolean morph(String k){return names.containsKey(k)&&Character.isLowerCase(k.charAt(0));}
@@ -37,9 +37,9 @@ final class Workflow {
                 case "PAIR":
                     count=5;if(word.length==count)pair=new PairPlan(line.substring(5));break;
                 case "CELLS":
-                    count=word.length==6&&Arrays.asList("irregular","auto","auto-tissue","auto-tissue-check","broad").contains(word[5])?6:5;
+                    count=word.length==6&&(CompactNuclei.method(word[5])||Arrays.asList("irregular","auto","auto-tissue","auto-tissue-check","broad",ProSpc.METHOD,ShoreCells.METHOD,ScaleCells.LARGE,MembraneCells.METHOD).contains(word[5]))?6:5;
                     if(word.length==count)cells=new CellPlan(integer(word[1]),integer(word[2]),bool(word[3]),integer(word[4]),count==6?word[5]:"classic");break;
-                case "ADVISE":case "TRIAGE":
+                case "ADVISE":case "TRIAGE":case "NUCDIFF":
                     if(word.length==1)break;
                 case "SHAPE":case "RANK":
                     count=4;if(word.length==count)shape=new ShapeModel(word[1],word[2],Base64.getDecoder().decode(word[3]),key.equals("RANK"));break;
@@ -64,13 +64,13 @@ final class Workflow {
             }
             require(word.length==count,"步骤参数数量不正确");p.validate();vision=model;
         }
-        boolean isReview(){return "ADVISE".equals(key)||"TRIAGE".equals(key);}
+        boolean isReview(){return "ADVISE".equals(key)||"TRIAGE".equals(key)||"NUCDIFF".equals(key);}
         boolean barrier(){return isReview()||key.equals("MANUAL")||key.equals("BG")||key.equals("CHECK")||key.equals("THRESH")&&p.threshold.equals("review");}
         String label(){
             String s=names.get(key);
             if(cells!=null)return cells.label();
             if(pair!=null)return pair.label();
-            if(shape!=null)return (isReview()?"只建议 · ":"")+shape.label();
+            if(shape!=null)return ("NUCDIFF".equals(key)?"仅核分歧 · ":isReview()?"只建议 · ":"")+shape.label();
             if(vision!=null)return s+" · "+vision.describe();
             switch(key){
                 case "WB":return s+" · "+(p.autoBands?"逐图估计":p.lanes+" 泳道 × "+p.rows+" 排 "+p.boxW+"×"+p.boxH+(p.dark?" 暗带":" 亮带"))+" · 间隔 "+p.gap;
@@ -132,11 +132,15 @@ final class Workflow {
         boolean area=false,locked=false,needsCheck=false,modelSeen=false,rankSeen=false;
         for(int i=0;i<steps.size();i++){
             Step s=steps.get(i);
-            if(s.cells!=null)require(i==0&&bits!=32,"核引导需在 8/16 位流程的第一步执行");
+            if(s.cells!=null)require(i==0,"核引导需放在第一步");
             if(locked)require(s.shape!=null||s.isReview()||s.pair!=null||s.key.equals("UNPAIR")||s.key.equals("CHECK")||s.key.equals("MEASURE"),"实例分析后只支持分合经验、双通道、复核与记录读数");
+            if("NUCDIFF".equals(s.key)){
+                CellPlan first=steps.get(0).cells;
+                require(!wb()&&first!=null&&first.compact&&CompactNuclei.radius(first.method)==0,"核分歧对照需从密集小核、切片亮核、DAPI 组织核或多尺度组织核的仅核步骤开始");
+            }
             if(s.shape!=null||s.isReview()){
                 // RANK may feed a single review barrier, using the same frozen snapshot.
-                require(!modelSeen||rankSeen&&s.shape==null&&s.key.equals("TRIAGE"),"一次流程只能应用一版分合经验");
+                require(!modelSeen||rankSeen&&s.shape==null&&(s.key.equals("TRIAGE")||s.key.equals("NUCDIFF")),"一次流程只能应用一版分合经验");
                 modelSeen=true;rankSeen=s.key.equals("RANK");
             }
             if(s.cells!=null||s.shape!=null){locked=true;needsCheck=true;}
@@ -195,13 +199,15 @@ final class Workflow {
     static void execute(Analysis a,Step s){
         Params t=s.p,p=a.p;
         switch(s.key){
-            case "ADVISE":case "TRIAGE":
+            case "ADVISE":case "TRIAGE":case "NUCDIFF":
                 require(a.result.instances!=null,"逐处复核需要核引导、粘连核或密集核实例");
                 require(s.shape==null||s.shape.kind.equals(ShapeModel.key(a)),"分合建议的通道、位深或任务不符");
                 try{byte[] bank=s.shape!=null?s.shape.data:a.instanceModel!=null&&a.instanceModel.ordering?a.instanceModel.data:null;
-                    a.advisory="TRIAGE".equals(s.key)?BoundaryAdvisor.review(a,bank):BoundaryAdvisor.suggest(a,bank);}
+                    a.nuclearDisagreement="NUCDIFF".equals(s.key);
+                    a.advisory=a.nuclearDisagreement?NuclearPairs.review(a,bank):
+                        "TRIAGE".equals(s.key)?BoundaryAdvisor.review(a,bank):BoundaryAdvisor.suggest(a,bank);}
                 catch(IOException ex){throw new IllegalArgumentException(Desk.message(ex),ex);}
-                a.events.add("逐处复核 · 仅标记 "+a.advisory.size()+" 处，计数不变");
+                a.events.add((a.nuclearDisagreement?ScaleContacts.active(a)?"核尺度分歧":"核分歧对照":"逐处复核")+" · 仅标记 "+a.advisory.size()+" 处，计数不变");
                 a.needsReview=true;return;
             case "PAIR":PairPlan.set(a,s.line.substring(5),false);return;
             case "UNPAIR":PairPlan.set(a,"",false);return;
@@ -238,9 +244,10 @@ final class Workflow {
             case "MEASURE":
                 a.requireReady();
                 Map<String,String> m=new LinkedHashMap<>();
-                m.put("step",String.valueOf(a.position+1));m.putAll(a.result.summary);m.put("warnings",String.join(" / ",a.result.warnings));
+                Map<String,String> readout=CellAudit.report(a.result.summary);
+                m.put("step",String.valueOf(a.position+1));m.putAll(readout);m.put("warnings",String.join(" / ",a.result.warnings));
                 a.stages.add(m);a.result.stages=a.stages;
-                a.events.add("流程读数 "+(a.position+1)+" "+a.result.summary);return;
+                a.events.add("流程读数 "+(a.position+1)+" "+readout);return;
             default:
                 require(!a.regions.isEmpty(),"请先指定 ROI");
                 Segments f=new Segments(a.gray.getWidth(),a.gray.getHeight());

@@ -28,6 +28,12 @@ public final class BlotAnnotationTest {
         Analysis a=WholeBlot.find(image,s);
         require(a.printed&&a.alerts.contains(BlotAnnotation.WARNING),"warning");
         require(PixelGuard.same(image,copy),"source touched");
+        LanePeaks profile=new LanePeaks(a,new Rectangle(34,25,292,110),BlotLanes.simple(6,""),80);
+        for(LanePeaks.Trace q:profile.lanes){
+            for(LanePeaks.Peak p:q.hints)require(!q.touches(p.apex,p.apex),"frame suggested");
+            require(new LanePeaks.Peak(q,14,23,false).printed&&new LanePeaks.Peak(q,80,90,false).printed,"printed interval");
+            require(!new LanePeaks.Peak(q,29,61,false).printed,"clear profile marked");
+        }
         int n=0;for(Row row:a.rows)for(Band b:row.bands)if(Math.abs(b.rect.getCenterY()-72)<12)n++;
         require(n==6,"interior was lost "+n);
         require(WholeBlotQuant.measure(a,0,0).notes().contains("印刷"),"QC missing");

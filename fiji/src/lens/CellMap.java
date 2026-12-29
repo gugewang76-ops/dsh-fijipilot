@@ -66,6 +66,18 @@ final class CellMap {
         maps=new float[6][nx*ny];
         for(int y=0;y<ny;y+=TILE)for(int x=0;x<nx;x+=TILE)tile(a,b,x,y);
     }
+    // Full resolution for the dedicated small-nucleus detector. Reuse the same
+    // validated portable convolutions and halo, with a different input encoding.
+    CellMap(int width,int height,float[] intensity,float[] contrast,InputStream model){
+        if(width<1||height<1||intensity.length!=(long)width*height||contrast.length!=intensity.length)
+            throw new IllegalArgumentException("密集小核输入尺寸不符");
+        inputs=2;nx=width;ny=height;
+        readModel(model,false);
+        maps=new float[6][nx*ny];
+        for(int y=0;y<ny;y+=TILE)for(int x=0;x<nx;x+=TILE){
+            Segments.interrupted();tile(intensity,contrast,x,y);
+        }
+    }
     private void readModel(InputStream raw,boolean point){
         if(raw==null)throw new IllegalArgumentException("选用的胞质模型未安装，请切换为核引导或检查安装包");
         try(DataInputStream in=new DataInputStream(new BufferedInputStream(raw))){
@@ -133,6 +145,35 @@ final class CellMap {
         return new CellMap(a,b,CellMap.class.getResourceAsStream(tissue?"/lens/tissue-point.bin":"/lens/culture-point.bin"),true);
     }
     static final int WINDOW=96;
+    static CellMap forBox(ImageProcessor a,ImageProcessor b,InputStream model){
+        if(a==null||b==null||a.getWidth()!=b.getWidth()||a.getHeight()!=b.getHeight()||
+          (a.getBitDepth()!=8&&a.getBitDepth()!=16)||(b.getBitDepth()!=8&&b.getBitDepth()!=16))
+            throw new IllegalArgumentException("粗框需要配准的 8 或 16 位核和标记通道");
+        return new CellMap(a,b,model,true);
+    }
+    // Plane indices refer to the centres of 2x2 blocks. No intensity measurement
+    // or ROI is changed here. Invalid shapes are handled by the caller.
+    float[] rectangle(java.awt.Rectangle r){
+        if(inputs!=4||r.width<=0||r.height<=0)throw new IllegalArgumentException("无效的区域提示");
+        int n=WINDOW,half=n/2;
+        double cx=r.getCenterX()*.5-.5,cy=r.getCenterY()*.5-.5;
+        int left=(int)Math.floor(cx+.5)-half,top=(int)Math.floor(cy+.5)-half;
+        float[] a=new float[n*n*4];float[] dx=new float[n];
+        for(int x=0;x<n;x++){
+            double delta=2*(left+x-cx)/r.width;
+            dx[x]=(float)Math.exp(-4.5*delta*delta);
+        }
+        for(int y=0;y<n;y++){
+            double delta=2*(top+y-cy)/r.height;
+            float dy=(float)Math.exp(-4.5*delta*delta);
+            for(int x=0;x<n;x++){
+                int u=left+x,v=top+y,j=(y*n+x)*4;
+                if(u>=0&&v>=0&&u<nx&&v<ny){a[j]=maps[0][v*nx+u];a[j+1]=maps[1][v*nx+u];}
+                a[j+2]=dx[x];a[j+3]=dy;
+            }
+        }
+        return forward(a,n,n);
+    }
     float[] prompt(java.awt.Polygon anchors){
         if(inputs!=4||anchors.npoints<1||anchors.npoints>7)throw new IllegalArgumentException("请先点目标，再点最多 6 处要排除的相邻区域");
         int n=WINDOW,half=n/2,left=(anchors.xpoints[0]>>1)-half,top=(anchors.ypoints[0]>>1)-half;

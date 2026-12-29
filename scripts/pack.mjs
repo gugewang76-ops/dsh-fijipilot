@@ -1,4 +1,5 @@
 // Stage the distributable files with fixed modes, independent of the build directory's umask.
+import { checkRelease } from './release-match.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
@@ -50,6 +51,7 @@ try {
   if (digest + '  ' + jar !== readFileSync(join(companion, 'SHA256SUMS'), 'utf8').trim()) {
     throw new Error('Fiji companion checksum mismatch')
   }
+  checkRelease(stage, manifest.version)
   const result = spawnSync(process.execPath, [npm, 'pack', '--ignore-scripts', '--silent', '--pack-destination', output], {
     cwd: stage, stdio: 'inherit'
   })

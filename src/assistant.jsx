@@ -39,17 +39,17 @@ export function Assistant({rpc,compact}){
       try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
       say('校验通过，已请求下载。将 JAR 放进 Fiji 的 plugins 文件夹，保留一份像析助手并重启 Fiji。')
     }catch{
-      if(!c.signal.aborted)say('本机配套包读取或校验失败，请从发布页下载 FijiPilot_Assistant.jar。')
+      if(!c.signal.aborted)say('配套包读取或校验失败。请使用本地预览压缩包中同版的 FijiPilot_Assistant.jar。')
     }finally{
       active.current=null;if(!c.signal.aborted)setBusy(false)
     }
   }
   return <div className={'il-companion'+(compact?' il-compact':'')}>
     <div className="il-line">
-      <div><strong>Fiji 助手 0.9.0</strong><small>随插件提供 · 无需 Python 或显卡</small></div>
+      <div><strong>{__PILOT_BUILD_LABEL__}</strong><small>随插件提供 · 无需 Python 或显卡</small></div>
       <div className="il-controls">
         <button type="button" disabled={busy} onClick={save} className="il-primary">{busy?'正在校验…':'下载配套 JAR'}</button>
-        <a rel="noreferrer noopener" href={release} target="_blank">发布页 ↗</a>
+        <a rel="noreferrer noopener" href={release} target="_blank">稳定版发布页 ↗</a>
       </div>
     </div>
     <p>将 <code>FijiPilot_Assistant.jar</code> 放入 Fiji 的 <code>plugins</code> 文件夹，避免多个版本并存。重启 Fiji 后按下方提示连接。</p>

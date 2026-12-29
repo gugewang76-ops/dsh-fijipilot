@@ -50,6 +50,7 @@ public final class Engine {
         }
         ImagePlus out = new ImagePlus(src.getTitle() + " · C" + channel, dst);
         copyScale(src, out);
+        if(rgb)BlotColor.attach(out,(int[])ip.getPixels());
         return out;
     }
 
@@ -180,8 +181,13 @@ public final class Engine {
         Rectangle b=bounds(ip,roi);
         RegionMask test=new RegionMask(roi,b);
         int max=white(ip);
+        FloatIntegral nativeValues=ip.getBitDepth()==32?new FloatIntegral():null;
         for(int y=b.y; y<b.y+b.height; y++) for(int x=b.x; x<b.x+b.width; x++)
-            if(test.contains(x,y)) s.add(ip.getf(x,y),max);
+            if(test.contains(x,y)){
+                float v=ip.getf(x,y);s.add(v,max);
+                if(nativeValues!=null)nativeValues.add(v);
+            }
+        if(nativeValues!=null)s.sum=nativeValues.value();
         require(s.n>0, "选区内没有有效像素");
         return s;
     }
@@ -223,7 +229,7 @@ public final class Engine {
     /** Reuse the measurement path for explicit splits and merges of the accepted label image. */
     static Result recount(ImagePlus image,Params p,List<Roi> rois,Result previous,int[] edited){
         boolean editing=previous!=null;
-        boolean guided=edited!=null&&!editing || editing&&"cells".equals(previous.summary.get("instanceSeparation"));
+        boolean guided=edited!=null&&!editing || editing&&CellAudit.active(previous);
         if(guided)require(p.watershed&&p.splitTouching&&edited!=null&&edited.length==image.getProcessor().getPixelCount(),
             "核引导标签或测量平面不匹配");
         require(rois!=null,"缺少分析区");
@@ -244,6 +250,8 @@ public final class Engine {
         double bg=background==null?0:stats(ip,background).mean();
         Result r=new Result();
         Stats all=new Stats();
+        boolean fp=ip.getBitDepth()==32;
+        FloatIntegral entire=fp?new FloatIntegral():null,part=fp?new FloatIntegral():null,accepted=fp?new FloatIntegral():null;
         byte[] pixels=new byte[ip.getPixelCount()];
         ByteProcessor mask=new ByteProcessor(w,h,pixels);
         int original=0;
@@ -251,12 +259,17 @@ public final class Engine {
             if(!test.contains(x,y)) continue;
             double v=ip.getf(x,y);
             all.add(v,max);
+            if(fp)entire.add((float)v);
             if (p.low<=v && v<=p.high) {
                 if(edited==null||edited[y*w+x]!=0)pixels[y*w+x]=(byte)255;
                 if(!guided||edited[y*w+x]!=0)original++;
             }
         }
+        if(fp)all.sum=entire.value();
         require(all.n>0, "分析区内没有有效像素");
+        SignalRange.Totals totals=new SignalRange.Totals();
+        String caution=SignalRange.caution(all.n,all.min,all.max,all.black);
+        if(!caution.isEmpty())r.warnings.add(SignalRange.PREFIX+caution);
         if(max>=0 && all.white>0) r.warnings.add("ROI 中有 " +all.white+ " 个像素达到位深上限，请核对饱和情况");
         if(!guided&&original==all.n) r.warnings.add("阈值覆盖了整个分析区域，请核对阈值");
         if(!guided&&original==0)r.warnings.add("阈值内没有像素，请核对通道、阴性对照与阈值");
@@ -292,11 +305,18 @@ public final class Engine {
             queue[0]=seed;
             pixels[seed]=1;
             int count=1, xmin=w, ymin=h, xmax=0, ymax=0;
-            double sum=0, sx=0, sy=0;
+            double sum=0, sx=0, sy=0, objMin=Double.POSITIVE_INFINITY,objMax=Double.NEGATIVE_INFINITY;
+            int zeros=0,limits=0;
+            if(fp)part.clear();
             boolean edge=false;
             for(int i=0; i<count; i++) {
                 int index=queue[i], x=index%w, y=index/w;
-                sum+=ip.getf(index); sx+=x+0.5; sy+=y+0.5;
+                float value=ip.getf(index);
+                if(fp)part.add(value);else sum+=value;
+                if(value<objMin)objMin=value;if(value>objMax)objMax=value;
+                if(value==0)zeros++;
+                if(!fp&&value==max)limits++;
+                sx+=x+0.5; sy+=y+0.5;
                 xmin=Math.min(x,xmin); xmax=Math.max(x,xmax);
                 ymin=Math.min(y,ymin); ymax=Math.max(y,ymax);
                 for(int ny=y-1; ny<=y+1; ny++) for(int nx=x-1; nx<=x+1; nx++) {
@@ -321,11 +341,14 @@ public final class Engine {
             require(id<=100000,"颗粒超过十万个，请缩小 ROI 或提高过滤条件");
             if(instances)for(int k=0;k<count;k++)labels[queue[k]]=id;
             else if(r.pairIds!=null)for(int k=0;k<count;k++)r.pairIds[queue[k]]=id;
+            if(fp){sum=part.value();accepted.include(part);}
             positive+=count; positiveSum+=sum;
             Map<String,String> item=new LinkedHashMap<>();
             put(item,"id",id); put(item,"x",sx/count); put(item,"y",sy/count);
             put(item,"pixels",count); put(item,"area",count*scale);
             put(item,"mean",sum/count); put(item,"rawSum",sum);
+            SignalRange.describe(item,count,objMin,objMax,zeros,limits,max>=0);
+            totals.add(count,objMin,objMax,zeros,limits);
             put(item,"correctedMean",sum/count-bg); put(item,"ctcf",sum-count*bg);
             if(editing&&guided&&!previous.rows.isEmpty()&&previous.rows.get(0).containsKey("cellReview")){
                 ImageProcessor before=previous.instances.getProcessor();
@@ -368,7 +391,12 @@ public final class Engine {
         put(m,"thresholdPercent",100.0*original/all.n);
         put(m,"positivePixels",positive); put(m,"positiveArea",positive*scale);
         put(m,"positivePercent",100.0*positive/all.n);
+        if(fp)positiveSum=accepted.value();
         put(m,"positiveMean",positive==0?Double.NaN:positiveSum/positive);
+        SignalRange.describe(m,all.n,all.min,all.max,all.black,all.white,max>=0);
+        totals.describe(r,max>=0,false);
+        if(!r.rows.isEmpty()&&totals.zero==r.rows.size()&&all.black!=all.n)
+            r.warnings.add(SignalRange.PREFIX+"分析区有非零读数，但保留对象内原始像素全为 0。请核对分割与测量平面是否对齐。");
         put(m,"count",r.rows.size()); put(m,"removedSmall",small); put(m,"removedEdge",edgeRejected);
         if(editing){
             require(Arrays.equals(pixels,(byte[])previous.mask.getProcessor().getPixels()),
@@ -376,7 +404,7 @@ public final class Engine {
             for(Map.Entry<String,String> entry:previous.summary.entrySet())m.putIfAbsent(entry.getKey(),entry.getValue());
             m.put("removedSmall",previous.summary.get("removedSmall"));
             m.put("removedEdge",previous.summary.get("removedEdge"));
-            for(String warning:previous.warnings)if(!r.warnings.contains(warning))r.warnings.add(warning);
+            for(String warning:previous.warnings)if(!warning.startsWith(SignalRange.PREFIX)&&!r.warnings.contains(warning))r.warnings.add(warning);
             for(Map<String,String> stage:previous.stages)r.stages.add(new LinkedHashMap<>(stage));
             r.visionChecks=new ArrayList<>();
             for(Roi zone:previous.visionChecks)r.visionChecks.add((Roi)zone.clone());
@@ -515,6 +543,8 @@ public final class Engine {
         }
         Result r=new Result();
         r.summary.put("mode","WB"); put(r.summary,"lanes",p.lanes);
+        BlotColor marks=BlotColor.read(image);
+        if(marks!=null){put(r.summary,"rgbMarkPixels",marks.size());r.warnings.add(marks.warning());}
         put(r.summary,"rows",p.rows); r.summary.put("dark",String.valueOf(p.dark));
         for(int i=0;i<n;i++){
             Roi bg=rois.size()==2*n?(Roi)rois.get(n+i).clone():autoBG(ip.getHeight(),rois.get(i).getBounds(),rois,n,p.gap);
@@ -532,6 +562,11 @@ public final class Engine {
                 Roi band=rois.get(index), bg=r.outlines.get(index);
                 Rectangle rect=band.getBounds(), br=bg.getBounds();
                 Stats a=stats(ip,band), b=stats(ip,bg);
+                if(marks!=null){
+                    int ink=marks.count(rect),back=marks.count(br);
+                    put(m,prefix+"MarkPixels",ink);put(m,prefix+"BackgroundMarkPixels",back);
+                    if(ink+back>0)flags.add(label+" "+marks.note(ink,back));
+                }
                 put(m,prefix+"Pixels",a.n); put(m,prefix+"Mean",a.mean());
                 put(m,prefix+"Background",b.mean());
                 put(m,prefix+"RawSum",a.sum);put(m,prefix+"BackgroundPixels",b.n);

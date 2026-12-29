@@ -143,17 +143,222 @@ test('full host request, latest state, sanitized tools, redirects and cancellati
   assert.ok(validate({action:'showPair',revision:5,channel:2}))
   assert.equal(model.warningCount,1)
   assert.doesNotMatch(JSON.stringify(model),/secret|private|phase|warnings|title|experimentName/)
+  for(const kind of ['box','comparison','trial','brush','private-draft']){
+    extra.draftKind=kind
+    const detail=await call({action:'status'})
+    const reduced=JSON.parse(await tool.execute({action:'status'}))
+    assert.equal(detail.draftKind,kind==='private-draft'?undefined:kind)
+    assert.equal(reduced.draftKind,kind==='private-draft'?undefined:'outline')
+  }
+  const previous=extra.summary
+  extra.summary={...previous,signalState:'all_zero',signalMin:0,signalMax:'0',zeroObjects:'9',ceilingObjects:'0',pairZeroObjectsB:'4',pairMinimumB:'private-level',pairSignalStateB:'varied'}
+  const previewQC=await call({action:'status'})
+  assert.equal(previewQC.summary.signalState,'all_zero')
+  assert.equal(previewQC.summary.zeroObjects,'9')
+  assert.equal(previewQC.summary.ceilingObjects,'0')
+  assert.equal(previewQC.summary.pairZeroObjectsB,'4')
+  assert.equal(previewQC.summary.pairSignalStateB,'varied')
+  assert.equal(previewQC.summary.pairMinimumB,undefined)
+  const agentQC=JSON.parse(await tool.execute({action:'status'}))
+  assert.equal(agentQC.summary.signalState,'all_zero')
+  for(const k of ['pairSignalStateB','signalMin','signalMax','zeroObjects','ceilingObjects','pairZeroObjectsB'])assert.equal(agentQC.summary[k],undefined)
+  for(const state of ['private-level','constructor','__proto__',['all_zero'],500,null]){
+    extra.summary={...previous,signalState:state,pairSignalStateB:state,ceilingObjects:['4']}
+    const unsafe=await call({action:'status'})
+    for(const key of ['signalState','pairSignalStateB','ceilingObjects'])assert.equal(unsafe.summary[key],undefined)
+  }
+  extra.summary=previous
+  extra.draftKind='split'
+  const beforeCompact={...extra}
+  const nuclearCodes=['FP-Compact-1','FP-Section-1','FP-Mosaic-1','FP-Scales-1']
+  for(const nuclearCode of nuclearCodes)for(const [radius,area] of [['0','nucleus'],['2','nucleusPlusRim'],['private-radius','nuclearRegionUnspecified']]){
+    Object.assign(extra,{version:'0.9.1',cellMethod:nuclearCode,cellOmitted:7,cellCaution:6,
+      summary:{...extra.summary,nuclearRimPx:radius,nucleusChannel:7,bodyChannel:7,seedRimConflicts:'21',mosaicFirstLook:'3',mosaicReviewFirst:radius==='0'?'5':radius==='2'?'8':['4'],imageEdgeCount:radius==='0'?'4':radius==='2'?'10':['4'],
+        sourceCopy:'uint16_exact_at_creation',originalZ:'2',originalT:'1',originalChannels:'7',
+        acceptedRimConflicts:'-11',reallocatedRimPixels:'private-diagnostic'}})
+    const current=await call({action:'status'})
+    assert.equal(current.summary.originalZ,'2')
+    assert.equal(current.summary.seedRimConflicts,'21')
+    assert.equal(current.summary.mosaicFirstLook,nuclearCode==='FP-Mosaic-1'?'3':undefined)
+    assert.equal(current.summary.imageEdgeCount,radius==='0'?'4':undefined)
+    assert.equal(current.summary.mosaicReviewFirst,nuclearCode==='FP-Mosaic-1'&&radius==='0'?'5':undefined)
+    assert.ok(!('bodyChannel' in current.summary||'reallocatedRimPixels' in current.summary||'acceptedRimConflicts' in current.summary))
+    const nuclear=JSON.parse(await tool.execute({action:'status'}))
+    assert.equal(nuclear.version,'0.9.1')
+    assert.equal(nuclear.cellMethod,nuclearCode)
+    assert.equal(nuclear.params.measurementRegion,area)
+    assert.equal(nuclear.params.nuclearRimPx,area==='nuclearRegionUnspecified'?undefined:+radius)
+    assert.equal(nuclear.summary.regionArea,'63')
+    assert.equal(nuclear.summary.regionPercent,'12.5')
+    for(const key of ['imageEdgeCount','mosaicReviewFirst','mosaicFirstLook'])assert.equal(nuclear.summary[key],current.summary[key])
+    assert.doesNotMatch(JSON.stringify(nuclear),/cellArea|cellPercent|positivePercent|private-|originalZ|bodyChannel/)
+  }
+  for(const mapping of ['linear_uint16','exact_uint16','private-guess']){
+    const prev={...extra}
+    Object.assign(extra,{params:{mode:'IF',channel:1,expectedBits:32},summary:{nuclearInput:mapping,
+      intensitySource:'raw_float32',measuredRawMin:'private-bounds',nuclearRimPx:'0'}})
+    const localReply=await call({action:'status'})
+    const reduced=JSON.parse(await tool.execute({action:'status'}))
+    assert.equal(localReply.params.expectedBits,32)
+    assert.equal(localReply.summary.nuclearInput,mapping.startsWith('private-')?undefined:mapping)
+    assert.equal(reduced.params.intensitySource,mapping.startsWith('private-')?undefined:'raw_float32')
+    assert.doesNotMatch(JSON.stringify([localReply.summary,reduced]),/private-bounds|private-guess/)
+    assert.ok(validate({action:'preview',revision:3,expectedBits:32}))
+    delete extra.params
+    Object.assign(extra,prev)
+  }
+  Object.assign(extra,beforeCompact)
+  Object.assign(extra,{version:'0.9.1',cellMethod:'FP-proSPC-1',irregularCells:true,cellInstances:true})
+  assert.equal((await call({action:'status'})).cellMethod,'FP-proSPC-1')
+  const pairedCodes=['FP-proSPC-1','FP-Seed-1','FP-Culture-1','FP-Broad-1','FP-proSPC-2','FP-U2OS-1']
+  const scales=['unit_uint16','linear_uint16','exact_uint16','private-guess',['unit_uint16'],undefined]
+  for(const method of pairedCodes){
+    const prev={...extra}
+    for(const scale of scales){
+      Object.assign(extra,{cellMethod:method,params:{mode:'IF',channel:3,expectedBits:32},summary:{
+        intensitySource:'raw_float32',nuclearInput:'unit_uint16',bodyInput:scale,bodyRawMin:'private-bounds',
+        nuclearRawMax:'private-bounds',bodyLevelsUnit:'detector_uint16'}})
+      const shown=await call({action:'status'})
+      const reduced=JSON.parse(await tool.execute({action:'status'}))
+      const valid=typeof scale==='string'&&!scale.startsWith('private')
+      assert.equal(shown.summary.nuclearInput,valid?'unit_uint16':undefined)
+      assert.equal(shown.summary.bodyInput,valid?scale:undefined)
+      assert.equal(reduced.params.intensitySource,valid?'raw_float32':undefined)
+      assert.doesNotMatch(JSON.stringify([shown.summary,reduced]),/private-|bodyLevelsUnit/)
+      if(method==='FP-U2OS-1'){
+        assert.equal(shown.cellMethod,method)
+        assert.equal(reduced.cellMethod,'FP-Culture-special')
+      }
+      assert.doesNotMatch(JSON.stringify(reduced),/U2OS|proSPC|unit_uint16|linear_uint16|exact_uint16|bodyInput|nuclearInput/)
+    }
+    delete extra.params
+    Object.assign(extra,prev)
+  }
+  {
+    const prev={...extra}
+    const summary={membraneChannel:'1',membraneInput:'unit_uint16',intensitySource:'raw_float32',membraneDetectorScale:'2',
+      membraneCountStatus:'provisional',nuclearInput:'unit_uint16',bodyChannel:'1',seedWeakOnly:'3',count:'8',positivePercent:'17.2',membraneRawMax:'private-bounds'}
+    Object.assign(extra,{version:'0.9.1',cellMethod:'FP-Membrane-1',params:{mode:'IF',channel:2,expectedBits:32},
+      cellCaution:4,cellOmitted:2,reviewFirstIncluded:3,reviewFirstOmitted:1,summary})
+    const display=await call({action:'status'})
+    assert.equal(display.summary.membraneChannel,'1')
+    assert.equal(display.summary.membraneInput,'unit_uint16')
+    assert.equal(display.summary.membraneDetectorScale,'2')
+    assert.equal(display.reviewFirstIncluded,3)
+    assert.equal(display.reviewFirstOmitted,1)
+    assert.doesNotMatch(JSON.stringify(display.summary),/bodyChannel|nuclearInput|seedWeakOnly|private-/)
+    const toolView=JSON.parse(await tool.execute({action:'status'}))
+    assert.equal(toolView.cellMethod,'FP-Cell-rim')
+    assert.equal(toolView.params.intensitySource,'raw_float32')
+    assert.equal(toolView.summary.cellPercent,'17.2')
+    assert.doesNotMatch(JSON.stringify(toolView),/bodyChannel|nuclearInput|membraneInput|membraneDetector|private-/)
+    for(const state of ['unresolved','no_supported_proposal'])for(const missing of ['0','',undefined]){
+      if(missing===undefined)delete summary.count
+      else summary.count=missing
+      summary.membraneCountStatus=state
+      const empty=JSON.parse(await tool.execute({action:'status'}))
+      assert.equal(empty.countUnresolved,true)
+      assert.equal(empty.summary.count,undefined)
+      assert.equal(empty.summary.cellPercent,undefined)
+    }
+    summary.count='1'
+    const manual=await call({action:'status'})
+    assert.equal(manual.countUnresolved,undefined)
+    assert.equal(manual.summary.count,'1')
+    for(const key of Object.keys(extra))delete extra[key]
+    Object.assign(extra,prev)
+  }
+  const beforeMarker=n
+  const preMarkerSummary={...extra}
+  Object.assign(extra,{cellMethod:'FP-proSPC-2',cellCaution:7,cellOmitted:5,reviewFirstIncluded:3,reviewFirstOmitted:2})
+  const localMarker=await call({action:'status'})
+  assert.equal(localMarker.cellMethod,'FP-proSPC-2')
+  assert.equal(localMarker.reviewFirstIncluded,3)
+  assert.equal(localMarker.reviewFirstOmitted,2)
+  const general=JSON.parse(await tool.execute({action:'status'}))
+  assert.equal(general.cellMethod,'FP-Tissue-special')
+  assert.equal(general.version,'0.9.1')
+  assert.doesNotMatch(JSON.stringify(general),/proSPC|reviewFirst/i)
+  extra.reviewFirstIncluded=8
+  extra.reviewFirstOmitted=-1
+  const forgedTotal=await call({action:'status'})
+  assert.ok(!('reviewFirstIncluded' in forgedTotal||'reviewFirstOmitted' in forgedTotal))
+  delete extra.reviewFirstIncluded
+  delete extra.reviewFirstOmitted
+  Object.assign(extra,preMarkerSummary)
+  extra.cellMethod='FP-proSPC-2-raw'
+  assert.equal((await call({action:'status'})).cellMethod,undefined)
+  assert.equal(n-beforeMarker,4)
+  extra.cellMethod='FP-proSPC-1'
+  const pilot=JSON.parse(await tool.execute({action:'status'}))
+  assert.equal(pilot.cellMethod,'FP-Tissue-special')
+  assert.doesNotMatch(JSON.stringify(pilot),/prospc|private-/i)
+  assert.equal(pilot.summary.cellPercent,'12.5')
+  {
+    const prev={...extra}
+    const query={action:'status'},startCalls=n
+    Object.assign(extra,{priorityCount:4,deferredCount:12,evidenceChecked:15,evidenceLimited:6,contactPixels:['private-boundary'],guardScore:.07})
+    assert.equal((await call(query)).evidenceChecked,undefined)
+    extra.cellMethod='FP-Culture-1'
+    const pending=await call(query), summaryOnly=JSON.parse(await tool.execute(query))
+    for(const info of [pending,summaryOnly]){
+      assert.equal(info.evidenceChecked,15)
+      assert.equal(info.evidenceLimited,6)
+      assert.doesNotMatch(JSON.stringify(info),/contactPixels|private-boundary|guardScore/)
+    }
+    for(const [evidenceChecked,evidenceLimited] of [[0,0],[17,1],[NaN,0],[8,9],[2.2,2],[2,-1],[1,"1"],["x",1],[10,1.5]]){
+      Object.assign(extra,{evidenceChecked,evidenceLimited})
+      const check=await call(query)
+      assert.ok(!('evidenceChecked' in check||'evidenceLimited' in check))
+    }
+    Object.assign(extra,{evidenceChecked:16,evidenceLimited:0})
+    assert.equal((await call(query)).evidenceLimited,0)
+    assert.equal(n-startCalls,1+2+9+1) // excluded tissue, two valid, nine malformed and one zero warning
+    for(const key of Object.keys(extra))if(!(key in prev))delete extra[key]
+    Object.assign(extra,prev)
+  }
+  Object.assign(extra,beforeCompact)
   Object.assign(extra,{surveyBlocks:2,surveyReviewed:4,checkedObjects:'sampleName',surveyActive:'yes',cellMethod:'private-model',cellHandled:-1,countAvailable:1,blotOpen:'yes',cellGlare:1,cellOmitted:0.1,cellRankLearned:'true',deferredCount:25,pointDraft:'true',draftKind:'private-kind',pointAvailable:1,pointHandled:0.5,cellChosen:-1,cellAutomatic:null,cellReshaped:'4'})
   const noLeak=await call({action:'status'})
   for(const k of ['surveyBlocks','surveyReviewed','checkedObjects','surveyActive','cellMethod','cellHandled','countAvailable','blotOpen','cellGlare','cellOmitted','cellRankLearned','deferredCount','pointDraft','draftKind','pointAvailable','pointHandled','cellChosen','cellAutomatic','cellReshaped'])assert.ok(!(k in noLeak))
   Object.assign(extra,{params:{mode:'WB'},cellInstances:true,blotOpen:true,countAvailable:true,cellMethod:'FP-Culture-1'})
   const wb=await call({action:'status'})
   assert.equal(wb.blotOpen,true)
+  {
+    const start=n
+    const review={pending:9,confirmed:2,skipped:1,excluded:1,flagged:7,samePlane:true,saved:false,exporting:false}
+    Object.assign(extra,{peakReview:true,peakProgress:{...review,roi:'private-y',sample:'private-code',integrals:[303]}})
+    const query={action:'status'}
+    const ok=await call(query)
+    assert.equal(ok.peakReview,true)
+    assert.deepEqual(ok.peakProgress,review)
+    assert.deepEqual(JSON.parse(await tool.execute(query)),{ok:true,revision:3,blotOpen:true,peakReview:true})
+    const malformed=[{pending:-1},{pending:'9'},{pending:125},{excluded:140},{flagged:355},{confirmed:2.1},
+      {samePlane:'yes'},{saved:true},{exporting:true},{pending:0,confirmed:0,skipped:0}]
+    for(const problem of malformed){
+      extra.peakProgress={...review,...problem}
+      const reply=await call(query)
+      assert.equal(reply.peakReview,true)
+      assert.equal(reply.peakProgress,undefined)
+    }
+    extra.peakProgress={...review,pending:0,confirmed:10,skipped:2,saved:true,flagged:0}
+    assert.equal((await call(query)).peakProgress.saved,true)
+    extra.blotOpen=false
+    assert.equal((await call(query)).peakReview,undefined)
+    extra.blotOpen=true
+    delete extra.peakProgress;delete extra.peakReview
+    assert.equal(n-start,14)
+    extra.wbPlaceholder=true
+    const provisional=JSON.parse(await tool.execute(query))
+    assert.equal(provisional.wbPlaceholder,true)
+    assert.deepEqual(provisional.summary,{})
+    delete extra.wbPlaceholder
+  }
   assert.ok(!('pairAvailable' in wb||'pairChannel' in wb.summary||'countAvailable' in wb||'cellMethod' in wb||'cellInstances' in wb))
   redirect=true
   assert.equal((await call({action:'status'})).ok,false)
   await assert.rejects(call({action:'status'},AbortSignal.abort()))
-  assert.equal(n,21)
+  assert.equal(n,21+pairedCodes.length*scales.length*2+nuclearCodes.length*3*2+2*3+2*5+2+2+6+13+14+1+4+(2+2*3+1)) // includes four checks on local vs. tool marker names and queue totals
 })
 test('0.3 supports only versioned local candidate requests and opening tabs',()=>{
   for(const v of ['0.3.0','0.10.1','1.0.0'])assert.equal(supports(v,3),true)

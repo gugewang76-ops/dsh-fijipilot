@@ -73,7 +73,7 @@ final class Advice {
             fields.put(key,Params.class.getField(key).get(p));
         if(d.a.cellPlan!=null)fields.put("cellInstances",true);
         payload=new LinkedHashMap<>();payload.put("id",id);payload.put("question",q);
-        payload.put("params",fields);payload.put("summary",new LinkedHashMap<>(d.a.result.summary));
+        payload.put("params",fields);payload.put("summary",new LinkedHashMap<>(CellAudit.report(d.a.result.summary)));
         payload.put("warnings",new ArrayList<>(d.a.result.warnings.subList(0,Math.min(8,d.a.result.warnings.size()))));
         Path tmp=Files.createTempFile(marker.getParent(),"question-",".tmp");
         try{

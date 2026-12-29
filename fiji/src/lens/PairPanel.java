@@ -15,6 +15,7 @@ import static lens.Controls.*;
 final class PairPanel {
     final Desk d;
     final JPanel page=stack();
+    static final String NOTE="相关性与共定位按 ROI 原始值计算。请核对阴性对照、串色及配准。手绘背景仅校正均值和积分。共定位不证明相互作用。";
     final JLabel title=new JLabel(),state=new JLabel();
     final JTextField channel=field("2"),cut=field("0"),lowA=field("1"),lowB=field("1");
     final String[] alg={"otsu","triangle","li","fixed"};
@@ -49,7 +50,7 @@ final class PairPanel {
         pics.add(graph);pics.add(thumb);page.add(pics);
         details.setText("先在分析页绑定 IF 图，确认计数和 ROI。这里的阳性下限独立于颗粒筛选和分割。");
         JScrollPane result=new JScrollPane(details);result.setMaximumSize(new Dimension(2000,116));page.add(result);
-        help.setText("相关性与共定位按 ROI 原始值计算。手绘背景仅校正均值和积分。请用阴性对照核实下限，核对饱和、串色及配准。共定位不证明相互作用。");
+        help.setText(NOTE);
         help.setMaximumSize(new Dimension(2000,76));page.add(help);
         page.add(row(d.b("pairDetails","对象明细"),d.b("pairUndo","撤销上一步"),d.b("pairExport","导出本图")));
         DocumentListener watch=new DocumentListener(){
@@ -86,13 +87,16 @@ final class PairPanel {
         String v=owner.result.summary.getOrDefault("pair"+key,"");
         if(v.isEmpty())return "—";
         double n=Double.parseDouble(v);
-        return n==(long)n?Long.toString((long)n):String.format(Locale.ROOT,"%.4g",n);
+        return Math.abs(n)<9e18&&n==(long)n?Long.toString((long)n):String.format(Locale.ROOT,"%.5g",n);
     }
     void update(){
         if(d.a!=owner||owner!=null&&!owner.p.pair.equals(saved))reset();
         boolean ok=owner!=null&&!owner.wb();
         boolean enabled=ok&&owner.second!=null&&!saved.isEmpty();
-        title.setText(!ok?"请先绑定 IF 图":"A = C"+owner.p.channel+" · Z"+owner.z+" T"+owner.t);
+        boolean fp=ok&&owner.p.expectedBits==32;
+        title.setText(!ok?"请先绑定 IF 图":"A = C"+owner.p.channel+" · Z"+owner.z+" T"+owner.t+(fp?" · 32 位原值":""));
+        String tip=fp?"原始 32 位强度下限。可输入负值、小数或科学计数法，以最近的 32 位数比较，含等号。":"固定下限填 1 到当前位深上限的整数，含等号。";
+        lowA.setToolTipText(tip);lowB.setToolTipText(tip);
         if(!dirty)state.setText(enabled?"已预览 · B = C"+owner.second.channel:"尚未启用");
         d.buttons.get("pairApply").setEnabled(ok);
         d.buttons.get("pairMap").setEnabled(enabled&&!dirty&&owner.result.pairMask!=null);
@@ -101,8 +105,8 @@ final class PairPanel {
         d.buttons.get("pairUndo").setEnabled(ok&&!owner.history.isEmpty());
         d.buttons.get("pairExport").setEnabled(enabled&&!d.batch.active);
         if(!enabled){
-            drawn=null;thumb.setIcon(null);graph.clear();
-            details.setText("初次使用请先点「更新双通道」。阈值只判断阳性，不改变 ROI、分割或对象数。可用固定下限，也可分别逐图估算。");
+            drawn=null;thumb.setIcon(null);graph.clear();help.setText(NOTE);help.setForeground(title.getForeground());
+            details.setText("初次使用请先点「更新双通道」。阈值只判断阳性，不改变 ROI、分割或对象数。可分别逐图估算。"+tip);
             return;
         }
         if(drawn!=owner.result){
@@ -121,11 +125,18 @@ final class PairPanel {
                 double factor=142./Math.max(m.getWidth(),m.getHeight());
                 thumb.setIcon(new ImageIcon(m.getBufferedImage().getScaledInstance(Math.max(1,(int)(m.getWidth()*factor)),Math.max(1,(int)(m.getHeight()*factor)),Image.SCALE_REPLICATE)));
             }else{thumb.setIcon(null);graph.clear();}
+            boolean negA=fp&&Double.parseDouble(drawn.summary.getOrDefault("pairMinimumA","0"))<0;
+            boolean negB=fp&&Double.parseDouble(drawn.summary.getOrDefault("pairMinimumB","0"))<0;
+            String note=negA&&negB?"A 和 B 含负值，本区 tM1、tM2 留空":negA?"A 含负值，本区 tM1 留空":negB?"B 含负值，本区 tM2 留空":"";
+            help.setText(note.isEmpty()?NOTE:note+"，未截零。请核对配准和阴性对照。共定位不证明相互作用。");
+            help.setForeground(note.isEmpty()?title.getForeground():new Color(148,66,11));help.setCaretPosition(0);
             StringBuilder info=new StringBuilder("ROI  A / B 下限 ").append(show("LowA")).append(" / ").append(show("LowB"))
-                .append("   ·   B 均值 ").append(show("MeanB")).append("\n双阳性 ").append(show("BothPercent")).append("%   ·   ").append(show("BothArea")).append(" ").append(drawn.summary.get("areaUnit"))
+                .append("   ·   B 均值 ").append(show("MeanB")).append("\n双阳性像素 ").append(show("BothPercent")).append("%   ·   ").append(show("BothArea")).append(" ").append(drawn.summary.get("areaUnit"))
                 .append("\nPearson r  ").append(show("Pearson")).append("    tM1  ").append(show("TM1")).append("    tM2  ").append(show("TM2"));
-            if(!show("CountBoth").equals("—"))info.append("\n对象 ").append(drawn.rows.size()).append("   A+ ").append(show("CountA")).append("   B+ ").append(show("CountB")).append("   双阳性 ").append(show("CountBoth"));
-            if(owner.cellPlan!=null)info.append("\n对象表按亮核核心和其余区域记录。核心只代表强核信号，不能作完整核质比。");
+            if(!show("CountBoth").equals("—"))info.append("\n对象 ").append(drawn.rows.size()).append("   A+ ").append(show("CountA")).append("   B+ ").append(show("CountB")).append("   双阳性对象 ").append(show("CountBoth"));
+            if(owner.cellPlan!=null)info.append(owner.cellPlan.membrane?"\n亮膜整细胞没有核掩膜，仅记录对象内两个原始通道的读数。":ScaleCells.LARGE.equals(owner.cellPlan.method)?
+                "\n核心是模型预测核区，其余是轮廓内其他区域。请核对核区，不能作完整核质比。":
+                owner.cellPlan.compact?"\n核心按初始核掩膜划分，外扩和手动修订后请核对范围。":"\n对象表按亮核核心和其余区域记录。核心只代表强核信号，不能作完整核质比。");
             for(String warning:drawn.warnings)if(warning.startsWith(PairPlan.PREFIX))info.append("\n").append(warning);
             details.setText(info.toString());details.setCaretPosition(0);
         }
@@ -158,8 +169,33 @@ final class PairPanel {
     }
     final class Graph extends JPanel{
         BufferedImage data;
-        int xmax,ymax,tx,ty;
-        int left(){return 33;}
+        double xmin,ymin,xmax,ymax,tx,ty;
+        boolean floating;
+        int left(){return floating?58:33;}
+        private int at(double value,double min,double max,int size){
+            double f=(value-min)/(max-min);
+            return (int)(size*Math.max(0,Math.min(1,f)));
+        }
+        private String limit(double min,double max,int k,int size){
+            double v=k==0?min:k==size?max:min+(max-min)*(k/(double)size);
+            return floating?Float.toString((float)v):Long.toString(Math.max(1,Math.round(v)));
+        }
+        private String axis(double v){
+            if(v==0)return "0";
+            if(Math.abs(v)<100000&&v==(long)v)return Desk.num(v);
+            return String.format(Locale.ROOT,"%.3g",v);
+        }
+        private double[] range(double cutoff,double low,double high){
+            double min=floating?Math.min(cutoff,low):0, max=Math.max(cutoff,high);
+            if(max>min)return new double[]{min,max};
+            double pad=min==0?1:Math.abs(min)*.05;
+            return new double[]{Math.max(-Float.MAX_VALUE,min-pad),Math.min(Float.MAX_VALUE,max+pad)};
+        }
+        public String getToolTipText(MouseEvent event){
+            int i=event.getX()-left(),j=8+sizeY()-event.getY();
+            if(data==null||i<0||j<0||i>sizeX()||j>sizeY())return super.getToolTipText(event);
+            return "A ≥ "+limit(xmin,xmax,i,sizeX())+"   B ≥ "+limit(ymin,ymax,j,sizeY())+" · 点击填入草稿";
+        }
         int sizeX(){return Math.max(1,getWidth()-left()-9);}
         int sizeY(){return Math.max(1,getHeight()-29);}
         Graph(){
@@ -171,8 +207,8 @@ final class PairPanel {
                     if(data==null||owner==null||owner!=d.a||drawn!=owner.result||d.batch.busy)return;
                     int i=event.getX()-left(),j=8+sizeY()-event.getY();
                     if(i<0||j<0||i>sizeX()||j>sizeY())return;
-                    level(a,lowA,""+Math.max(1,Math.round(i*xmax/(double)sizeX())));
-                    level(b,lowB,""+Math.max(1,Math.round(j*ymax/(double)sizeY())));
+                    level(a,lowA,limit(xmin,xmax,i,sizeX()));
+                    level(b,lowB,limit(ymin,ymax,j,sizeY()));
                 }
             });
         }
@@ -180,11 +216,14 @@ final class PairPanel {
         void render(Analysis t,Result r){
             ImageProcessor x=t.gray.getProcessor(),y=t.second.image.getProcessor(),roi=r.pairMask.getProcessor();
             Map<String,String> s=r.summary;
-            tx=Integer.parseInt(s.get("pairLowA"));ty=Integer.parseInt(s.get("pairLowB"));
-            xmax=Math.max(tx,Integer.parseInt(s.get("pairPeakA")));ymax=Math.max(ty,Integer.parseInt(s.get("pairPeakB")));
+            floating=t.p.expectedBits==32;
+            tx=Double.parseDouble(s.get("pairLowA"));ty=Double.parseDouble(s.get("pairLowB"));
+            double[] ax=range(tx,Double.parseDouble(s.getOrDefault("pairMinimumA","0")),Double.parseDouble(s.get("pairPeakA")));
+            double[] by=range(ty,Double.parseDouble(s.get("pairMinimumB")),Double.parseDouble(s.get("pairPeakB")));
+            xmin=ax[0];xmax=ax[1];ymin=by[0];ymax=by[1];
             int[] bins=new int[128*128];int max=1;
             for(int k=0;k<roi.getPixelCount();k++)if(roi.get(k)>0){
-                int i=x.get(k)*127/xmax,j=127-y.get(k)*127/ymax;
+                int i=at(x.getf(k),xmin,xmax,127),j=127-at(y.getf(k),ymin,ymax,127);
                 max=Math.max(max,++bins[j*128+i]);
             }
             data=new BufferedImage(128,128,BufferedImage.TYPE_INT_RGB);
@@ -198,11 +237,15 @@ final class PairPanel {
             super.paintComponent(g);if(data==null)return;
             int w=sizeX(),h=sizeY(),x=left(),y=8;
             g.drawImage(data,x,y,w+1,h+1,null);g.setFont(new Font(Font.SANS_SERIF,Font.PLAIN,10));
-            g.setColor(Color.WHITE);g.drawString("B",4,h/2);g.drawString(""+ymax,1,y+6);g.drawString("0",x-8,h+y+4);
-            g.drawString("A",x+w/2,h+y+15);g.drawString(""+xmax,x+w-31,h+y+15);
+            FontMetrics fm=g.getFontMetrics();
+            g.setColor(Color.WHITE);g.drawString("B",4,h/2);
+            g.drawString(axis(ymax),x-fm.stringWidth(axis(ymax))-3,y+6);
+            g.drawString(axis(ymin),x-fm.stringWidth(axis(ymin))-3,h+y+4);
+            g.drawString(axis(xmin),x,h+y+15);g.drawString(axis(xmax),x+w-fm.stringWidth(axis(xmax)),h+y+15);
+            if(w>fm.stringWidth(axis(xmin))+fm.stringWidth(axis(xmax))+30)g.drawString("A",x+w/2,h+y+15);
             g.setColor(new Color(255,200,111));
-            g.drawLine(x+tx*w/xmax,y,x+tx*w/xmax,y+h);
-            g.drawLine(x,y+h-ty*h/ymax,x+w,y+h-ty*h/ymax);
+            int mx=x+at(tx,xmin,xmax,w),my=y+h-at(ty,ymin,ymax,h);
+            g.drawLine(mx,y,mx,y+h);g.drawLine(x,my,x+w,my);
         }
     }
 }

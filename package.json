@@ -1,6 +1,6 @@
 {
   "name": "dsh-fijipilot",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "像析 · 在本机 Fiji 预览和人工复核 WB、IF 与颗粒定量。FijiPilot for DeepSeek Harness.",
   "type": "module",
   "license": "UNLICENSED",
@@ -41,7 +41,7 @@
     "screenshots/wb.png"
   ],
   "engines": {
-    "dsh": ">=0.3.0-rc.4 <0.4.0"
+    "dsh": ">=0.3.0-rc.4 <0.4.0 || 0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {

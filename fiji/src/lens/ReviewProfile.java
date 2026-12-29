@@ -9,20 +9,28 @@ final class ReviewProfile {
     private static final int DIM=26,MAX=384;
     static final class Vote{
         final boolean split;final int choice,round;final float[] f;final float prior;
-        Vote(boolean s,int c,float[] f,int group,float base){split=s;choice=c;this.f=f.clone();round=group;prior=base;}
+        final VisitPreference.Input input;
+        Vote(boolean s,int c,float[] f,int group,float base,VisitPreference.Input in){
+            split=s;choice=c;this.f=f.clone();round=group;prior=base;input=in;
+        }
     }
     private final ArrayList<Vote> rows=new ArrayList<>();
     private final Boolean[] verified=new Boolean[2];
     boolean empty(){return rows.isEmpty();}
+    int family(){for(Vote v:rows)if(v.input!=null)return v.input.group;return 0;}
+    VisitPreference compare(int family){return new VisitPreference(rows,family);}
+    boolean rich(){return family()!=0;}
     String summary(){
         if(empty())return "";
         Set<Integer> groups=new HashSet<>();
         int[] n=new int[3];for(Vote r:rows){n[r.choice]++;if(r.round>0)groups.add(r.round);}
+        if(rich())return " · 采纳 "+n[1]+"，改画 "+n[2]+"，拒绝 "+n[0]+" · "+compare(family()).shortNote();
         return " · 复核采纳 "+n[1]+"，改画 "+n[2]+"，拒绝 "+n[0]+" · "+groups.size()+" 轮反馈，"+
             "拆分"+(canTransfer(true)?"可调整近似排序":"只认相同特征")+"，合并"+(canTransfer(false)?"可调整近似排序":"只认相同特征");
     }
     void read(DataInputStream in)throws IOException{read(in,false);}
-    void read(DataInputStream in,boolean grouped)throws IOException{
+    void read(DataInputStream in,boolean grouped)throws IOException{read(in,grouped,false);}
+    void read(DataInputStream in,boolean grouped,boolean extra)throws IOException{
         int n=in.readInt();
         if(n<1||n>MAX)throw new IOException("复核样本数量异常");
         for(int i=0;i<n;i++){
@@ -32,16 +40,20 @@ final class ReviewProfile {
             int round=grouped?in.readInt():0;
             float prior=grouped?in.readFloat():0;
             if(round<0||round>100000000||!(prior>=0&&prior<=1))throw new IOException("分合反馈批次异常");
-            rows.add(new Vote(code>=3,code%3,f,round,prior));
+            VisitPreference.Input item=extra?VisitPreference.Input.read(in,f):null;
+            if(item!=null&&(round==0||rich()&&item.group!=family()))throw new IOException("复核排序记录的轮次或实验类型不符");
+            rows.add(new Vote(code>=3,code%3,f,round,prior,item));
         }
         Arrays.fill(verified,null);
     }
     void write(DataOutputStream out)throws IOException{write(out,false);}
-    void write(DataOutputStream out,boolean grouped)throws IOException{
+    void write(DataOutputStream out,boolean grouped)throws IOException{write(out,grouped,false);}
+    void write(DataOutputStream out,boolean grouped,boolean extra)throws IOException{
         out.writeInt(rows.size());
         for(Vote r:rows){
             out.writeByte(r.choice+(r.split?3:0));for(float f:r.f)out.writeFloat(f);
             if(grouped){out.writeInt(r.round);out.writeFloat(r.prior);}
+            if(extra){if(r.input==null)out.writeByte(0);else r.input.write(out);}
         }
     }
     private Vote find(BoundaryAdvisor.Hint q){
@@ -68,13 +80,18 @@ final class ReviewProfile {
         if(c<0||c>2||q.cue.length!=DIM||round<0||round>100000000)throw new IllegalArgumentException("复核特征不符");
         for(float x:q.cue)if(!(x>=0&&x<=1))throw new IllegalArgumentException("复核特征异常");
         Arrays.fill(verified,null);
+        VisitPreference.Input item=round>0?q.sample:null;
+        if(item!=null){
+            if(rich()&&item.group!=family())throw new IllegalArgumentException("复核排序记录不属于同一类实验");
+            for(int i=0;i<DIM;i++)if(item.x[i]!=q.cue[i])throw new IllegalArgumentException("复核特征已变化");
+        }
         Vote v=find(q);
         if(v!=null){
-            if(c!=v.choice)rows.set(rows.indexOf(v),new Vote(q.split,c,q.cue,v.round,v.prior));
+            if(c!=v.choice)rows.set(rows.indexOf(v),new Vote(q.split,c,q.cue,v.round,v.prior,v.input));
             return;
         }
         if(rows.size()==MAX)rows.remove(0);
-        rows.add(new Vote(q.split,c,q.cue,round,clip(q.visual<0?q.score:q.visual)));
+        rows.add(new Vote(q.split,c,q.cue,round,clip(q.visual<0?q.score:q.visual),item));
     }
     static float clip(double x){return Double.isFinite(x)?(float)Math.max(0,Math.min(1,x)):0;}
     static final class Field{
@@ -84,12 +101,18 @@ final class ReviewProfile {
         final double typical,gate;
         final BitSet side;
         Field(Analysis a,int[] labels){
-            body=a.cellPlan==null?a.gray.getProcessor():CellPlan.reference(a,false);
+            body=a.cellPlan==null?a.gray.getProcessor():CellPlan.locator(a,false);
             w=body.getWidth();side=new BitSet(labels.length);
             core=a.cellOutput==null?new BitSet():a.cellOutput.nuclearCore;
             Map<String,String> values=a.cellOutput==null?Collections.<String,String>emptyMap():a.cellOutput.summary;
-            typical=Math.max(8,value(values,"seedMedianByArea",100));
-            gate=Math.max(.00001,value(values,"seedBodyGate",a.p.low));
+            if(a.cellPlan!=null&&a.cellPlan.membrane){
+                typical=Math.max(8,value(values,"membraneMedianArea",100));
+                double low=value(values,"detectorMembraneLow",0);
+                gate=Math.max(.00001,low+.4*(value(values,"detectorMembraneHigh",low+1)-low));
+            }else{
+                typical=Math.max(8,value(values,"seedMedianByArea",100));
+                gate=Math.max(.00001,value(values,"seedBodyGate",a.p.low));
+            }
         }
         static double value(Map<String,String> m,String key,double d){
             try{double x=Double.parseDouble(m.getOrDefault(key,""));if(Double.isFinite(x))return x;}catch(NumberFormatException ignore){}
@@ -172,12 +195,16 @@ final class ReviewProfile {
         List<FeedbackRounds.Item> pairs=new ArrayList<>();
         for(Vote v:rows)if(v.round>0&&v.split==split)
             pairs.add(new FeedbackRounds.Item(v.round,v.choice!=0,v.prior,adjust(votes(split,v.f,v.round))));
-        return verified[i]=FeedbackRounds.improves(pairs);
+        if(!FeedbackRounds.improves(pairs))return verified[i]=false;
+        RoundSignal signal=new RoundSignal(DIM);
+        for(Vote v:rows)if(v.split==split)signal.add(v.round,v.choice!=0,v.f);
+        return verified[i]=signal.passes();
     }
     // A redraw indicates a useful place to visit, not a vote for the proposed contour.
-    void assess(BoundaryAdvisor.Hint q,double[] dist,boolean cells){
+    void assess(BoundaryAdvisor.Hint q,double[] dist,boolean cells){assess(q,dist,cells,false);}
+    void assess(BoundaryAdvisor.Hint q,double[] dist,boolean cells,boolean measured){
         Vote exact=find(q);
-        boolean transfer=canTransfer(q.split);
+        boolean transfer=!measured&&canTransfer(q.split);
         double[] v=new double[3];
         if(exact!=null)v[exact.choice]=10;
         else if(transfer)v=votes(q.split,q.cue,0);

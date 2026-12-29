@@ -1,5 +1,6 @@
 package lens;
 import ij.ImagePlus;
+import ij.io.FileInfo;
 import ij.process.ImageProcessor;
 import ij.measure.Calibration;
 import java.util.Objects;
@@ -8,6 +9,16 @@ import java.util.Arrays;
 /** Work windows may be edited by Fiji commands or macros that do not set
  * ImagePlus.changes. LUT, threshold and ROI edits need no re-analysis. */
 final class PixelGuard {
+    // ImageJ opens some RGB TIFFs as 3 x 16-bit CompositeImage stacks.
+    // A multichannel display alone is not evidence of packed RGB acquisition.
+    static boolean rgb(ImagePlus source){
+        if(source.getBitDepth()==24)return true;
+        FileInfo file=source.getOriginalFileInfo();
+        if(file==null)return false;
+        int format=file.fileType;
+        return format==FileInfo.RGB48||format==FileInfo.RGB48_PLANAR||
+            format==FileInfo.RGB||format==FileInfo.RGB_PLANAR||format==FileInfo.ARGB||format==FileInfo.BGR;
+    }
     static boolean same(ImagePlus snapshot,ImagePlus view){
         if(snapshot==null||view==null||snapshot.getProcessor()==null||view.getProcessor()==null||
            snapshot.getWidth()!=view.getWidth()||snapshot.getHeight()!=view.getHeight()||
@@ -38,10 +49,14 @@ final class PixelGuard {
             Calibration live=a.src.getCalibration(),stored=a.gray.getCalibration();
             if(Double.compare(live.pixelWidth,stored.pixelWidth)!=0||Double.compare(live.pixelHeight,stored.pixelHeight)!=0||
                 !Objects.equals(live.getXUnit(),stored.getXUnit())||!Objects.equals(live.getYUnit(),stored.getYUnit()))return "原图的平面标尺已变化";
-            if(!channel(a,a.p.channel,a.gray.getProcessor()))return "原始测量通道已变化";
+            if(a.wb()&&a.src.getBitDepth()==24){
+                ImagePlus now=Engine.plane(a.src,a.p.channel);
+                if(!same(a.gray,now))return "原始测量通道已变化";
+                if(!BlotColor.sameMarks(now,a.gray))return "原图的彩色标记已变化";
+            }else if(!channel(a,a.p.channel,a.gray.getProcessor()))return "原始测量通道已变化";
             if(a.cellPlan!=null&&a.cellOutput!=null){
-                if(a.cellPlan.nucleus!=a.p.channel&&!channel(a,a.cellPlan.nucleus,a.cellOutput.nuclearImage))return "原图核通道已变化";
-                if(a.cellPlan.body!=a.p.channel&&!channel(a,a.cellPlan.body,a.cellOutput.bodyImage))return "原图胞质通道已变化";
+                if(a.cellPlan.nucleus!=a.p.channel&&!channel(a,a.cellPlan.nucleus,a.cellOutput.nuclearImage))return a.cellPlan.membrane?"原图膜通道已变化":"原图核通道已变化";
+                if(!a.cellPlan.single&&a.cellPlan.body!=a.p.channel&&!channel(a,a.cellPlan.body,a.cellOutput.bodyImage))return "原图胞质通道已变化";
             }
             if(a.second!=null&&!channel(a,a.second.channel,a.second.image.getProcessor()))return "原图双通道的 B 平面已变化";
             if(a.src.getZ()!=a.z||a.src.getT()!=a.t)return "原图的 Z/T 已变化";

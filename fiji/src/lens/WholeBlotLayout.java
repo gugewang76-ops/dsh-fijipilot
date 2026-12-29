@@ -87,7 +87,7 @@ final class WholeBlotLayout {
     }
     static boolean clear(Analysis a,Rectangle box,Band ignore){
         for(Row r:a.rows)for(Band b:r.bands)
-            if(b!=ignore&&(box.intersects(b.rect)||b.background!=null&&box.intersects(b.background)))return false;
+            if(b!=ignore&&(box.intersects(b.rect)||b.hitsBackground(box)))return false;
         return true;
     }
     private static boolean at(Row row,double x,double pitch){

@@ -58,8 +58,8 @@ final class VisionRecipe {
         return infer(im,nuclear?1:0).base;
     }
     static MethodChoice.Pick infer(ImagePlus im,int mode){
-        long n=(long)im.getWidth()*im.getHeight();Runtime j=Runtime.getRuntime();
-        if(n*(mode>=3?62L:45L)>j.maxMemory()-j.totalMemory()+j.freeMemory())throw new IllegalArgumentException("视觉分割可用内存不足，请裁剪图像或提高 Fiji 内存");
+        long n=(long)im.getWidth()*im.getHeight();
+        if(!Segments.room(n*(mode>=3?62L:45L)))throw new IllegalArgumentException("视觉分割可用内存不足，请裁剪图像或提高 Fiji 内存");
         if(mode==6)return WeakGuard.extend(im,infer(im,4));
         if(mode==5)return WeakSignal.extend(im,infer(im,4));
         int specialist=mode>=3?mode-2:mode;

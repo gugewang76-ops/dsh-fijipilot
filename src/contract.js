@@ -1,4 +1,6 @@
 export const actions=['status','focus','bind','demo','preview','detect','capture','record','suggest','foreground','undo','vision','showVision','showFlow','showPersonal','showBoundaries','showCountReview','showMembrane','showPair']
+export const signalStates=Object.freeze({all_zero:'全零',single_pixel:'单像素',constant:'恒定非零',varied:'有变化'})
+export const validSignalState=v=>typeof v==='string'&&Object.hasOwn(signalStates,v)
 export const summaryKeys=('channel structureChannel z t roiPixels roiArea mean rawSum backgroundMean correctedMean ctcf low high thresholdPixels thresholdArea thresholdPercent positivePixels positiveArea positivePercent positiveMean count removedSmall removedEdge lanes rows otsu triangle li').split(' ')
 export function supports(version,minor){
   const match=/^(\d+)\.(\d+)\./.exec(version)
@@ -52,12 +54,18 @@ export function validate(obj){
 
 // The legacy ImageJ CSV keeps a fixed schema for compatibility. For an instance
 // segmentation, the union of objects is not a positivity classification.
-export function cellMeasurements(values,params){
+export function cellMeasurements(values,params,nuclear=false,radius){
+  if(nuclear){
+    const valid=['number','string'].includes(typeof radius)&&/^[0-8]$/.test(String(radius))
+    params.measurementRegion=valid?(+radius===0?'nucleus':'nucleusPlusRim'):'nuclearRegionUnspecified'
+    if(valid)params.nuclearRimPx=+radius
+    delete values.bodyChannel
+  }
   for(const key of ['low','high','thresholdPercent','thresholdPixels','thresholdArea','removedSmall','removedEdge','otsu','triangle','li'])
     delete values[key]
   for(const metric of ['Area','Mean','Percent','Pixels']){
     const key='positive'+metric
-    if(Object.hasOwn(values,key))values['cell'+metric]=values[key]
+    if(Object.hasOwn(values,key))values[(nuclear?'region':'cell')+metric]=values[key]
     delete values[key]
   }
   for(const key of ['threshold','low','high','minArea','physical','excludeEdge','watershed','splitTouching','dense'])

@@ -76,7 +76,7 @@ public final class PairTest {
             reject(()->PairPlan.set(t,invalid,true));check(before.equals(t.p.pair)&&r==t.result,"failed edit changed data");
         }
         Params p=new Params();p.mode="WB";p.pair="2 1 1 0";reject(p::validate);
-        p.mode="IF";p.expectedBits=32;reject(p::validate);
+        p.mode="IF";p.expectedBits=32;p.validate();
         p.expectedBits=8;
         reject(()->new Analysis(new ImagePlus("no second",blank.getProcessor()),p,null));
         reject(()->new Workflow("IF",1,8).add("PAIR 1 10 1 0"));

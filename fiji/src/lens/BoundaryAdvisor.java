@@ -21,15 +21,24 @@ final class BoundaryAdvisor {
         double order,selection,visual=-1;
         double[] evidence;
         boolean caution,veto,repeat,lightHistory;
+        // Only an interaction guard. Never used in selection, ranking or learning.
+        boolean guardAvailable,limitedEvidence;
+        String evidenceNote(){return limitedEvidence?" · 分合依据有限":"";}
+        int viewScale;
+        boolean locationOnly(){return orderOnly&&(!contrast||viewScale>0&&(split||deferred||visual<.70));}
+        boolean explicitPreview(){return limitedEvidence||contrast&&split;}
         double feedback;
-        boolean deferred,extra;
+        VisitPreference.Input sample;
+        VisitOrder.Place place;
+        boolean deferred,extra,contrast,orderOnly,centreCheck;
+        double risk;
         String prompt="";
         Hint(DenseMerge.Pair pair,DenseSplit.Cut cut,int w,int h,double score,String reason,boolean personal,float[] v){
             split=cut!=null;this.cut=cut;this.score=score;this.reason=reason;this.personal=personal;
             this.w=w;this.h=h;vector=v;a=pair.a;b=split?0:pair.b;
             x=split?cut.x:pair.x;y=split?cut.y:pair.y;
         }
-        String title(){return (split?"对照拆分":"对照合并")+"  ("+x+", "+y+")";}
+        String title(){return (locationOnly()?"核对局部":split?"对照拆分":"对照合并")+"  ("+x+", "+y+")";}
         boolean stillFits(Result r){
             if(r==null||r.instances==null||r.instances.getWidth()!=w||r.instances.getHeight()!=h)return false;
             ImageProcessor ids=r.instances.getProcessor();
@@ -52,6 +61,7 @@ final class BoundaryAdvisor {
             return DenseEdit.finish(gray,p,regions,current,labels,n+(split?1:-1),split?"split":"merge",touched);
         }
         void accept(Analysis a){
+            check(!locationOnly(),"这里只标出复核位置。如需变更，请手动画线或点选两个中心，并核对原图");
             a.commitEdit(new InstanceChange(a,this),split,"x="+x+" y="+y+" "+reason);
         }
         int[] pixels(boolean right){return right?second:first;}
@@ -75,6 +85,7 @@ final class BoundaryAdvisor {
         if(n==0)return new ArrayList<>();
         int[] ids=DenseEdit.copy(a.gray,a.p,a.result);
 
+        if(!all&&CellContacts.active(a))return CellContacts.review(a,model,ids);
         DenseSplit d=InstanceLearner.objects(a.gray,a.p,ids,a.result);
         List<Hint> raw=new ArrayList<>();
         boolean extra=smart&&a.cellOutput!=null&&a.cellPlan!=null;
@@ -124,8 +135,13 @@ final class BoundaryAdvisor {
             }
             if(smart){
                 q.cue=view.describe(q);
-                model.reviews.assess(q,model.compare(q.vector,q.split),extra);
-                if(extra)q.evidence=evidence.describe(q);
+                // Compute the personal ranking only after choosing a disjoint list.
+                // Exact repeats keep their own earlier treatment.
+                if(extra){
+                    q.evidence=evidence.describe(q);
+                }
+                boolean measured=review!=null&&review.active()&&q.evidence!=null&&q.evidence[59]==1;
+                model.reviews.assess(q,model.compare(q.vector,q.split),extra,measured);
                 if(review!=null)review.rank(q);
                 if(!all&&q.extra&&!InterfaceReview.retain(q))continue;
             }
@@ -143,6 +159,7 @@ final class BoundaryAdvisor {
             }
             chosen.add(q);if(chosen.size()==(review.active()?24:12))break;
         }
+        if(review.active())VisitOrder.attach(chosen,model.reviews.compare(review.family));
         return chosen;
     }
 

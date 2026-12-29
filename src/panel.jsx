@@ -1,7 +1,8 @@
 import React,{useState,useRef,useEffect} from 'react'
-import {fields,validate,supports} from './contract.js'
+import {fields,validate,supports,signalStates} from './contract.js'
 import css from './style.css'
 import {Assistant} from './assistant.jsx'
+const nuclearRegions=method=>method==='FP-Compact-1'||method==='FP-Section-1'||method==='FP-Mosaic-1'||method==='FP-Scales-1'
 export function Mark({size=20}){
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="14" cy="10" r=".8"/><circle cx="10" cy="14" r="1.25"/></svg>
 }
@@ -21,7 +22,7 @@ function AssayIcon({wb}){
 }
 const captions={channel:'通道序号',low:'下限',high:'上限',minArea:'最小颗粒面积',physical:'采用标尺面积',watershed:'分水岭分离',excludeEdge:'排除边缘',lanes:'泳道数',rows:'条带排数',boxW:'框宽 · px',boxH:'框高 · px',dark:'暗带亮底',gap:'背景间距 · px'}
 const methods={otsu:'Otsu',triangle:'Triangle',li:'Li'}
-const stats={pairChannel:'同区通道 B',pairLowA:'A 阳性下限',pairLowB:'B 阳性下限',pairMeanB:'ROI 中 B 均值',pairBothPercent:'双阳性像素占比',pairPearson:'Pearson r',pairTM1:'Manders tM1',pairTM2:'Manders tM2',pairMinPercent:'对象阳性占比下限',pairCountA:'A 阳性对象',pairCountB:'B 阳性对象',pairCountBoth:'双阳性对象',nucleusChannel:'核通道',bodyChannel:'胞质通道',learnedSplits:'建议拆分',learnedMerges:'建议合并',seedNuclei:'核候选',seedWeakOnly:'弱信号核候选',cellCount:'整细胞数',cellPercent:'细胞覆盖率',cellMean:'细胞区均值',cellArea:'细胞覆盖面积',channel:'定量通道 C',structureChannel:'前景结构通道 C',z:'层面 Z',t:'时间点 T',backgroundMethod:'背景方式',removedSmall:'面积过滤数',removedEdge:'排除边缘数',roiPixels:'ROI 像素',roiArea:'ROI 面积',mean:'区域平均强度',rawSum:'区域积分',backgroundMean:'背景均值',correctedMean:'校正平均强度',ctcf:'校正积分',low:'实际下限',high:'实际上限',thresholdPixels:'阈值像素',thresholdArea:'阈值面积',thresholdPercent:'阈值面积率',positivePixels:'保留像素',positiveArea:'筛选后面积',positivePercent:'筛选后面积率',positiveMean:'阳性区均值',count:'颗粒数',lanes:'泳道数',rows:'条带排数',ratios:'各泳道比值',areaUnit:'面积单位'}
+const stats={signalState:'测量区像素',signalMin:'原始最小值',signalMax:'原始最大值',zeroPixels:'零值像素数',ceilingPixels:'达上限像素数',flatObjects:'非零恒定对象数',zeroObjects:'全零对象数',ceilingObjects:'含上限值对象数',pairSignalStateB:'B 像素状态',pairZeroPixelsB:'B 零值像素数',pairMinimumB:'B 最小值',pairPeakB:'B 最大值',pairClippedB:'B 达上限像素数',pairZeroObjectsB:'B 全零对象数',pairFlatObjectsB:'B 非零恒定对象数',pairCeilingObjectsB:'B 含上限值对象数',pairChannel:'同区通道 B',pairLowA:'A 阳性下限',pairLowB:'B 阳性下限',pairMeanB:'ROI 中 B 均值',pairBothPercent:'双阳性像素占比',pairPearson:'Pearson r',pairTM1:'Manders tM1',pairTM2:'Manders tM2',pairMinPercent:'对象阳性占比下限',pairCountA:'A 阳性对象',pairCountB:'B 阳性对象',pairCountBoth:'双阳性对象',membraneChannel:'膜通道',nucleusChannel:'核通道',bodyChannel:'胞质通道',learnedSplits:'建议拆分',learnedMerges:'建议合并',seedNuclei:'核候选',seedWeakOnly:'弱信号核候选',sectionCount:'切片核候选数',nuclearCount:'小核候选数',regionCount:'核周估计区数',regionArea:'区域覆盖面积',regionPercent:'区域覆盖率',regionMean:'区内平均强度',nuclearRimPx:'含核外扩 px',cellCount:'整细胞数',cellPercent:'细胞覆盖率',cellMean:'细胞区均值',cellArea:'细胞覆盖面积',channel:'定量通道 C',structureChannel:'前景结构通道 C',z:'层面 Z',t:'时间点 T',backgroundMethod:'背景方式',removedSmall:'面积过滤数',removedEdge:'排除边缘数',roiPixels:'ROI 像素',roiArea:'ROI 面积',mean:'区域平均强度',rawSum:'区域积分',backgroundMean:'背景均值',correctedMean:'校正平均强度',ctcf:'校正积分',low:'实际下限',high:'实际上限',thresholdPixels:'阈值像素',thresholdArea:'阈值面积',thresholdPercent:'阈值面积率',positivePixels:'保留像素',positiveArea:'筛选后面积',positivePercent:'筛选后面积率',positiveMean:'阳性区均值',count:'颗粒数',lanes:'泳道数',rows:'条带排数',ratios:'各泳道比值',areaUnit:'面积单位'}
 function short(v){
   if(!v?.trim()||!Number.isFinite(+v))return v||'—'
   const n=Number(v)
@@ -30,7 +31,7 @@ function short(v){
 function NumberList({pairs}){
   if(!pairs.length)return null
   return <dl>{pairs.map(([key,v])=><div key={key}><dt>{stats[key]||key}</dt>
-    <dd title={v}>{key==='backgroundMethod'?v==='none'?'未扣除':'手绘背景':short(v)}
+    <dd title={v}>{key==='signalState'||key==='pairSignalStateB'?signalStates[v]||'—':key==='backgroundMethod'?v==='none'?'未扣除':'手绘背景':short(v)}
     {key.endsWith('Percent')&&v&&!isNaN(Number(v))?'%':''}</dd>
   </div>)}</dl>
 }
@@ -46,16 +47,48 @@ function LaneChart({text}){
     </div>)}
   </div>
 }
+const draftNames={brush:'局部修边草稿',split:'双点试分',outline:'点选轮廓',comparison:'对照轮廓',box:'粗框试画',trial:'疑点试画'}
+function ReviewActions({data,run,disabled}){
+  if(!supports(data.version,9))return null
+  const wb=data.params.mode==='WB'
+  if(!wb&&!data.cellInstances)return null
+  const draft=data.pointDraft
+  const nuclei=nuclearRegions(data.cellMethod)
+  const paired=nuclei&&data.summary?.nuclearRimPx==='0'
+  const label=draft?(draftNames[data.draftKind]||'轮廓草稿')+'尚未确认':
+    wb?(data.blotOpen?'整膜复核窗口已打开':'整膜需要查漏带或逐道核对？'):
+    data.countUnresolved?'亮膜定位暂未得出计数':(nuclei?'核区域':'整细胞')+'复核'
+  return <section aria-label="在 Fiji 继续" className={'il-reviewbar il-line'+(draft?' il-pending':'')}>
+    <div>
+      <strong>{label}</strong>
+      <small>{draft?'当前计数和强度保持不变。请回到 Fiji 修改、采纳或放弃。':
+        wb?disabled?'请先更新或放弃参数草稿。':'下方只显示常规 WB 预览。整膜结果在 Fiji 核定。':
+        data.countUnresolved?'请回到 Fiji 确认原始通道、明暗方向和断膜。暂不能判为空视野。':
+        '本图锁定 · 已计入待核 '+(data.cellCaution??'—')+' 个 · 可能漏检 '+(data.cellOmitted??'—')+' 处'+(paired?data.cellMethod==='FP-Mosaic-1'?' · 可核对中心分歧':' · 可对照两种核分割':'')+'。换图请在 Fiji 用「用当前图」。'}</small>
+    </div>
+    <div className="il-controls">
+      {wb?<button className="il-primary" disabled={disabled} onClick={()=>run({action:'showMembrane'})}>{data.blotOpen?'返回整膜窗口 ↗':'整膜扫描与查漏 ↗'}</button>:<>
+        {data.countAvailable&&<button className="il-primary" disabled={disabled||data.visionBusy} onClick={()=>run({action:'showCountReview'})}>{draft?'返回复核草稿 ↗':'逐个复核 ↗'}</button>}
+        <button disabled={disabled||data.visionBusy||draft} onClick={()=>run({action:'showBoundaries'})}>打开分合建议 ↗</button>
+      </>}
+    </div>
+  </section>
+}
 function LocalTools({data,run,disabled}){
   if(!supports(data.version,3))return null
   const imageIF=data.params.mode==='IF'&&!!data.imageId
-  const current={'FP-Tissue-2':'稀疏组织 · 仅非商业','FP-Culture-1':'培养细胞','FP-Broad-1':'宽胞质','FP-Seed-1':'常规核引导','FP-Irregular-1':'旧版组织 · 仅非商业'}[data.cellMethod]
+  const rim=data.cellMethod==='FP-Membrane-1'
+  const current={'FP-Membrane-1':'亮膜整细胞 · 试用','FP-U2OS-1':'U2OS 双通道 · 试用','FP-Scales-1':'多尺度组织核 · 试用','FP-proSPC-2':'肺组织 proSPC 2 · 非商业试用','FP-proSPC-1':'肺组织 proSPC · 非商业试用','FP-Compact-1':'密集小核 · 试用','FP-Section-1':'切片亮核 · 试用','FP-Mosaic-1':'DAPI 组织核 · 试用','FP-Tissue-2':'稀疏组织 · 仅非商业','FP-Culture-1':'培养细胞','FP-Broad-1':'宽胞质','FP-Seed-1':'常规核引导','FP-Irregular-1':'旧版组织 · 仅非商业'}[data.cellMethod]
   const pixels=data.visionPixels?.toLocaleString('zh-CN')
   const selected={'FP-BrightNet-1':'通用亮区','FP-Nuclear-1':'实图核区','FP-Cell-1':'整细胞','FP-AutoC-1':'自动 · 整细胞','FP-AutoN-1':'自动 · 核区','FP-WeakC-1':'弱信号 · 胞质','FP-GuardC-1':'弱边复核 · 胞质'}[data.visionModel]
   return <fieldset className={'il-wide il-local'+(imageIF&&!data.cellInstances?' il-three':'')} disabled={disabled}>
     {supports(data.version,6)&&<section>
       <div className="il-line"><h3>个人模型</h3><span className="il-note">{data.experimentActive?'已选实验':'未选实验'}</span></div>
-      {data.cellInstances&&<p>核 C{data.summary?.nucleusChannel} · 胞质 C{data.summary?.bodyChannel} · 测量 C{data.params.channel}，整细胞 {data.summary?.count??'—'} 个，疑点 {data.countReview??'—'} 处</p>}
+      {data.cellInstances&&nuclearRegions(data.cellMethod)&&<p>核 C{data.summary?.nucleusChannel} · 测量 C{data.params.channel} · {data.summary?.nuclearRimPx==='0'?'仅核':'含核外扩 '+(data.summary?.nuclearRimPx??'—')+' px'} · {data.summary?.count??'—'} 个区域。请核对粘连和暗核。</p>}
+      {data.cellInstances&&data.summary?.imageEdgeCount!=null&&<p>计入的轮廓中，触边 {data.summary.imageEdgeCount} 个，图内 {Number(data.summary.count)-Number(data.summary.imageEdgeCount)} 个。触边可能截断，可在 Fiji「计数复核 → 触边与查漏」筛选疑点。</p>}
+      {data.cellInstances&&data.cellMethod==='FP-Mosaic-1'&&data.summary?.mosaicFirstLook!=null&&data.summary?.mosaicReviewFirst!=null&&Number(data.summary.mosaicFirstLook)+Number(data.summary.mosaicReviewFirst)>0&&<p>建议先查已计入的 {data.summary.mosaicReviewFirst} 处和未计入的 {data.summary.mosaicFirstLook} 处。其余位置仍可能漏核或误分。</p>}
+      {rim&&<p>膜 C{data.summary?.membraneChannel??'—'} · 测量 C{data.params.channel} · {data.countUnresolved?'暂无可靠计数':'暂计 '+(data.summary?.count??'—')+' 个轮廓'}</p>}
+      {data.cellInstances&&!rim&&!nuclearRegions(data.cellMethod)&&<p>核 C{data.summary?.nucleusChannel} · 胞质 C{data.summary?.bodyChannel} · 测量 C{data.params.channel}，整细胞 {data.summary?.count??'—'} 个，疑点 {data.countReview??'—'} 处</p>}
       {imageIF&&data.cellInstances&&supports(data.version,9)&&<>
         <div className="il-checkline">
           <strong>{current||'核引导'}</strong><span>{data.cellRankLearned?'按个人反馈排序':'按图像证据排序'}</span>
@@ -67,25 +100,38 @@ function LocalTools({data,run,disabled}){
         </div>
         {data.cellBroadOption&&<div className="il-alert">本图也符合宽胞质特征。在「逐个复核」点「比较宽胞质」核对两种轮廓。</div>}
         {data.cellGlare&&<div className="il-alert">核通道有大片过曝，请在 Fiji 查看标记，核实是否适合计数。</div>}
+        {rim&&<small>仅用于亮膜暗心图。{data.summary?.membraneDetectorScale==='2'?'定位副本按两倍采样，灰度和面积取自原图。':''}检查断膜、局部空隙和粘连。分合只标位置，需手工核定。</small>}
+        {data.cellMethod==='FP-U2OS-1'&&<small>适用范围为与训练图相似的 Hoechst 与 EGFP-Galectin-3 配对图。请逐块查漏，尤其是边缘和核不明显的细胞。另可在 Fiji 和宽胞质法比较。</small>}
+        {data.cellMethod==='FP-Scales-1'&&<small>单通道 DAPI 切片试用。请检查暗核和粘连。可以在 Fiji 比较两种组织核轮廓，计数需单独确认。</small>}
+        {data.cellMethod==='FP-proSPC-2'&&<small>仅限配对 DAPI 与 proSPC 的稀疏肺组织。请逐块核对弱阳性、无明显核和不规则轮廓。漏检候选未计入。可在未提示区域点击目标试画，分合只提示位置。</small>}
+      {['FP-proSPC-2','FP-U2OS-1','FP-Scales-1','FP-Membrane-1'].includes(data.cellMethod)&&data.reviewFirstIncluded!=null&&data.reviewFirstOmitted!=null&&(
+        data.reviewFirstIncluded+data.reviewFirstOmitted>0
+          ? <small>在 Fiji 点「下一优先项」先看{[data.reviewFirstIncluded>0&&('已计入的 '+data.reviewFirstIncluded+' 个'),data.reviewFirstOmitted>0&&('未计入的 '+data.reviewFirstOmitted+' 处')].filter(Boolean).join('和')}。其余疑点仍需检查。</small>
+          : <small>当前没有优先项。{data.cellCaution+data.cellOmitted>0?'请在 Fiji 点「下个疑点」继续核对。':'请逐块检查原图，确认没有漏检。'}</small>
+      )}
+      {data.cellMethod==='FP-proSPC-1'&&<small>仅用于 DAPI 与 proSPC 配对的稀疏肺组织。请逐块核对弱信号和不规则轮廓。在 Fiji 可与「组织＋弱标记补查」比较。</small>}
         {data.cellSecondary!==undefined&&<small>弱标记补查初始 {data.cellSecondary} 处 · 可能包括背景或碎片，仅供逐个核对。</small>}
         {data.cellAutomatic!==undefined&&data.cellChosen!==undefined&&data.cellReshaped!==undefined&&<small>当前编号中，自动计入 {data.cellAutomatic} 个，人工纳入或改画 {data.cellChosen} 个，人工分合后 {data.cellReshaped} 个。</small>}
         {!data.pointDraft&&<>
-          <small>漏检候选尚未计入。在 Fiji 对照核、胞质和叠加图，可确认、排除、重画或手动补入。</small>
+          {nuclearRegions(data.cellMethod)
+            ?<small>查漏候选尚未计入。可在 Fiji 对照核和测量图，逐个复核、排除或改画。{Number(data.summary?.seedRimConflicts)>0?'初始 '+data.summary.seedRimConflicts+' 处与外扩区相交，补入前请核对重新分配的范围。':''}</small>
+            :rim?<small>漏检候选尚未计入。请对照膜与测量图，核定、排除、手绘或点选补入。</small>
+            :<small>漏检候选尚未计入。在 Fiji 对照核、胞质和叠加图，可确认、排除、重画或手动补入。</small>}
           {data.pointAvailable&&<small>点选辅助{data.pointHandled>0?' · 已确认 '+data.pointHandled+' 次':''}。在「逐个复核」选疑点，点「疑点试画」比较两种轮廓，也可自己点目标、点邻居排除。点缩略图核对面积与灰度后再决定。</small>}
         </>}
       </>}
-      {imageIF&&data.pointDraft&&<div role="status" className="il-alert">Fiji 中的{data.draftKind==='split'?'双点试分':'点选轮廓'}尚未确认，切换分析已暂停。计数和强度保留上次结果。</div>}
+      {imageIF&&data.pointDraft&&(!data.cellInstances||!supports(data.version,9))&&<div role="status" className="il-alert">Fiji 中的{draftNames[data.draftKind]||'轮廓草稿'}尚未确认，计数和强度保留上次结果。</div>}
       {imageIF&&data.surveyBlocks>0&&<small>已查看 {data.surveyReviewed} / {data.surveyBlocks} 块，单独核定 {data.checkedObjects} 个对象。主表保留全部编号。</small>}
-      {imageIF&&data.countAvailable&&!data.pointDraft&&<small>在 Fiji 用「逐块查漏」核对没有提示的区域。点进轮廓，再点「核定」可另存人工核定子集。一个轮廓包住两个细胞时，可各点一个中心，用「双点试分」预览分界。</small>}
+      {imageIF&&data.countAvailable&&!data.pointDraft&&<small>在 Fiji 用「逐块查漏」核对没有提示的区域。点进轮廓，再点「核定」可另存人工核定子集。一个轮廓包住两个{nuclearRegions(data.cellMethod)?'核':'细胞'}时，可各点一个中心，用「双点试分」预览分界。</small>}
       {imageIF?<small>手工分合 {data.instanceEditCount??0} 次{data.reviewExperience?' · 经验仅用于复核排序':data.instanceExperience?' · 已应用分合经验':''}。请在 Fiji 复核并决定是否学习。</small>:<small>在 Fiji 选择实验。WB 请打开整膜扫描，调整后确认学习。</small>}
       <div className="il-controls"><button disabled={data.visionBusy||data.pointDraft} onClick={()=>run({action:'showPersonal'})}>{imageIF?'核引导与个人模型 ↗':'WB 个人模型 ↗'}</button>
         {imageIF&&data.pairAvailable&&supports(data.version,9)&&<button disabled={data.pointDraft} onClick={()=>run({action:'showPair'})}>同区双通道 ↗</button>}
-        {imageIF&&data.countAvailable&&supports(data.version,9)&&<button disabled={data.visionBusy} onClick={()=>run({action:'showCountReview'})}>{data.pointDraft?'返回复核草稿 ↗':'逐个复核 ↗'}</button>}
-        {!imageIF&&data.params.mode==='WB'&&supports(data.version,9)&&<button onClick={()=>run({action:'showMembrane'})}>{data.blotOpen?'返回整膜窗口 ↗':'整膜扫描与查漏 ↗'}</button>}
-        {imageIF&&supports(data.version,7)&&<button disabled={data.visionBusy||data.pointDraft} onClick={()=>run({action:'showBoundaries'})}>打开分合建议 ↗</button>}
+        {imageIF&&!data.cellInstances&&data.countAvailable&&supports(data.version,9)&&<button disabled={data.visionBusy} onClick={()=>run({action:'showCountReview'})}>{data.pointDraft?'返回复核草稿 ↗':'逐个复核 ↗'}</button>}
+        {imageIF&&(!data.cellInstances||!supports(data.version,9))&&supports(data.version,7)&&<button disabled={data.visionBusy||data.pointDraft} onClick={()=>run({action:'showBoundaries'})}>打开分合建议 ↗</button>}
       </div>
-      {!imageIF&&data.params.mode==='WB'&&supports(data.version,9)&&<small>这里显示常规预览。可在整膜窗口用「弱峰线索」定位漏带，核对泳道后再点「整排查漏」。橘红框提示整框信号存疑。请改框、确认或跳过。提示本身不会加入定量。</small>}
-      {imageIF&&supports(data.version,8)&&<small>{data.irregularFallback?'已回退原核引导。':data.irregularCells?'不规则胞质 · 弱核或无核 '+(data.summary?.seedWithoutCore??'—')+' 个。':''}分合建议优先 {data.priorityCount??'—'} 处 · 备查 {data.deferredCount??'—'} 处 · 保留 {data.boundaryKeeps??'—'} 处。在 Fiji 查找边界，优先级只表示复核顺序。先看原图，点「看备选」再决定是否修正。勾选「显示备查」可核对其他位置。跳过不学习。</small>}
+      {!imageIF&&data.params.mode==='WB'&&supports(data.version,9)&&<small>在整膜窗口点「单带复查」，逐处核对补框、替换或忽略。也可用「弱峰线索」找漏带。「整排查漏」按上样表逐道核对。点「像素对照」看极值与背景。「泳道曲线」逐道选峰并另存峰表。逐道采纳、保留或微调后，点「学习本排」确认才写入本地实验。</small>}
+      {imageIF&&supports(data.version,8)&&<small>{data.irregularFallback?'已回退原核引导。':data.irregularCells?'不规则胞质 · 弱核或无核 '+(data.summary?.seedWithoutCore??'—')+' 个。':''}分合建议优先 {data.priorityCount??'—'} 处 · 备查 {data.deferredCount??'—'} 处 · 保留 {data.boundaryKeeps??'—'} 处。在 Fiji 查找边界，优先级只表示复核顺序。{rim||data.cellMethod==='FP-proSPC-2'?'点「看模拟」只对照分法。需要修改时请手绘或点选。':'先看原图，点「看备选」再决定是否修正。'}勾选「显示备查」可核对其他位置。跳过不学习。{nuclearRegions(data.cellMethod)&&data.cellMethod!=='FP-Scales-1'&&data.summary?.nuclearRimPx==='0'?data.cellMethod==='FP-Mosaic-1'?'仅核时可选「核对中心分歧」。同一核模型改变中心设置后的分合只列备查。':'仅核时可选「对照两种核分割」。拆分分歧只列备查。':''}</small>}
+      {imageIF&&data.evidenceChecked>0&&<small>待复核位置中，已评估 {data.evidenceChecked} 处的分合依据，{data.evidenceLimited} 处依据有限。可在 Fiji「复核清单与排序依据」筛选并对照局部信号。未提示的位置也需核实。</small>}
       {imageIF&&!supports(data.version,8)&&supports(data.version,7)&&<small>待看 {data.boundaryCount??'—'} 处 · 本图保留原状 {data.boundaryKeeps??'—'} 处。在 Fiji 查找建议，确认后才会修改。跳过不参与学习。</small>}
     </section>}
     {imageIF&&!data.cellInstances&&!data.surveyActive&&<section>
@@ -127,21 +173,32 @@ function LocalTools({data,run,disabled}){
   </fieldset>
 }
 function Output({data}){
+  if(data.wbPlaceholder)return <section className="il-box il-results"><h3>等待核对 WB 布局</h3>
+    <p>小幅图暂未估计到可用布局。请修改泳道数和框尺寸，或打开整膜扫描后手绘整排。</p>
+    <p className="il-alert">当前单框仅用于定位，尚无定量结果。</p></section>
   const s=data?.summary||{}
   const core=['count','positivePercent','thresholdPercent','positiveArea','mean','positiveMean','roiArea','areaUnit','lanes','rows','channel','structureChannel','z','t']
   const main=core.filter(k=>Object.hasOwn(s,k)&&(!Object.hasOwn(s,'count')||!['channel','z','t'].includes(k)||k==='channel'&&Object.hasOwn(s,'structureChannel'))).map(k=>[k,s[k]])
-  if(data.cellInstances){
+  if(data.cellInstances&&nuclearRegions(data.cellMethod)){
+    main.splice(0,main.length,[s.nuclearRimPx==='0'?(data.cellMethod==='FP-Compact-1'?'nuclearCount':'sectionCount'):'regionCount',s.count],['regionPercent',s.positivePercent],['regionMean',s.positiveMean],['regionArea',s.positiveArea],['areaUnit',s.areaUnit],['channel',s.channel])
+  }else if(data.cellInstances){
     main.splice(0,main.length,['cellCount',s.count],['cellPercent',s.positivePercent],['cellMean',s.positiveMean],['cellArea',s.positiveArea],['areaUnit',s.areaUnit],['channel',s.channel])
   }
   const pair=Object.entries(s).filter(([k])=>k.startsWith('pair'))
-  const extras=Object.entries(s).filter(([k])=>!k.startsWith('pair')&&!(data.cellInstances&&['count','positivePercent','positiveMean','positiveArea','thresholdPercent','thresholdArea','thresholdPixels','low','high','removedSmall','removedEdge'].includes(k))&&!['mode','dark','ratios',...Object.keys(methods)].includes(k)&&!main.some(([x])=>x===k))
+  const locationScale=x=>x==='unit_uint16'?'按 0–1 映射':x==='linear_uint16'?'按单图最小、最大值映射':'等值整数'
+  const extras=Object.entries(s).filter(([k])=>!k.startsWith('pair')&&!(data.cellInstances&&['count','positivePercent','positiveMean','positiveArea','positivePixels','thresholdPercent','thresholdArea','thresholdPixels','low','high','removedSmall','removedEdge'].includes(k))&&!['mode','dark','ratios','intensitySource','nuclearInput','bodyInput','membraneInput','membraneDetectorScale','membraneCountStatus','originalZ','originalT','originalChannels','seedRimConflicts','acceptedRimConflicts','reallocatedRimPixels','reallocatedRimNeighbours',...Object.keys(methods)].includes(k)&&!main.some(([x])=>x===k))
   const roi=data.roiCount?'ROI × '+data.roiCount:'整图'
   return <section className={'il-box il-results'+(data.cellInstances||data.surveyActive?' il-wide':'')}>
     <div className="il-line"><h3>测量预览</h3>{data.imageId!==0&&<span className="il-note">{roi}</span>}</div>
     {data.phase&&<p>{data.phase}</p>}
-    {data.warnings.map((w,i)=><div key={i} className="il-alert">{w}</div>)}
-    <NumberList pairs={main}/>
-    {data.cellInstances&&<small>覆盖率是整细胞轮廓占分析区域的比例。请核查漏检和误分，不能据此推断阳性细胞比例。</small>}
+    {data.warnings.length>0&&<ul aria-label="测量注意事项" className="il-alert il-warnings">{data.warnings.map((w,i)=><li key={i}>{w}</li>)}</ul>}
+    {data.countUnresolved?<p role="status" className="il-alert">自动定位没有得到可靠轮廓，计数未定。请在 Fiji 逐块复核，不能据此判断没有细胞。</p>:<NumberList pairs={main}/>}
+    {s.signalState&&s.zeroObjects!=null&&Number(s.count)>0&&(Number(s.zeroObjects)>0||Number(s.ceilingObjects)>0)&&<small>原始测量像素 · {s.count} 个对象中，{s.zeroObjects} 个全零{s.ceilingObjects!=null&&s.ceilingObjects!==''?'，'+s.ceilingObjects+' 个含位深上限值':''}。全零仍有测量值，不能据此判定阴性。</small>}
+    {s.intensitySource==='raw_float32'&&<small>荧光均值与积分使用原始 32 位读数，保留小数与负值。定位使用 16 位副本，{s.membraneInput?'膜通道'+locationScale(s.membraneInput):'核通道'+locationScale(s.nuclearInput)}{s.bodyInput&&<>，标记通道{locationScale(s.bodyInput)}</>}。请核对弱信号和轮廓。</small>}
+    {s.originalZ&&s.originalT&&s.originalChannels&&<small>读数来自原值副本。原图 32 位，Z {s.originalZ} · T {s.originalT}，保留该平面的 {s.originalChannels} 个通道。</small>}
+    {nuclearRegions(data.cellMethod)&&Number(s.acceptedRimConflicts)>0&&<small>手动补入相交区域 {s.acceptedRimConflicts} 个，重分 {s.reallocatedRimPixels??'—'} 个像素，涉及 {s.reallocatedRimNeighbours??'—'} 个自动对象。请复核新的读数。</small>}
+    {data.cellInstances&&nuclearRegions(data.cellMethod)&&<small>{s.nuclearRimPx==='0'?'当前只计核区域，不能据此推断细胞总数或阳性比例。':'外扩时按最近的核分区，未检测细胞膜。不能直接作为整细胞面积或阳性比例。'}</small>}
+    {data.cellInstances&&!nuclearRegions(data.cellMethod)&&<small>覆盖率是整细胞轮廓占分析区域的比例。请核查漏检和误分，不能据此推断阳性细胞比例。</small>}
     <LaneChart text={s.ratios}/>
     {pair.length>0&&<details open><summary>双通道 · C{s.channel} 与 C{s.pairChannel}</summary><NumberList pairs={pair}/>
       <small>双阳性面积按同一像素判断。双阳性对象按两路各自占比判断，像素可不重叠。未定义的值不显示。</small>
@@ -202,6 +259,24 @@ function Editor({data,draft,setDraft,run,busy}){
       </div>
       <small>{dirty?'先更新预览或撤销草稿，再读取手动调整。':'在 Fiji 调整选区或阈值后读取修改。记录、批量复核与模板细节在 Fiji 查看。'}</small>
     </fieldset>
+  </section>
+}
+function Peaks({progress,focus,busy}){
+  const p=progress
+  if(!p)return <section className="il-box il-peaks"><h3>WB 泳道曲线</h3>
+    <p>Fiji 正在逐道核定。进度暂不可用，请返回原窗口核对。</p>
+    <button className="il-primary" disabled={busy} onClick={focus}>返回泳道曲线 ↗</button></section>
+  const active=p.pending+p.confirmed+p.skipped,done=active-p.pending
+  const label=p.exporting?'正在检查原像素并保存…':p.saved?'当前版本已从 Fiji 导出':p.pending?'请在 Fiji 逐道核定或跳过':p.confirmed?'可在 Fiji 导出峰表':'未核定任何峰，暂无读数'
+  return <section className="il-box il-peaks" aria-label="WB 泳道曲线">
+    <div className="il-line"><h3>WB 泳道曲线</h3><span>已处理 {done} / {active} 道</span></div>
+    <progress aria-label="已处理泳道" value={done} max={active}/>
+    <div className="il-peak-counts">{[['待核',p.pending],['已核定',p.confirmed],['跳过',p.skipped],['已排除',p.excluded]].map(([name,n])=>
+      <div key={name}><small>{name}</small><strong>{n}</strong></div>)}</div>
+    <p role="status">{label}。{p.flagged>0&&<>有 {p.flagged} 个已选峰提示复核。返回后可点「复核疑点」。</>}</p>
+    {!p.samePlane&&<p className="il-alert">整膜窗口的原图或平面与当前助手预览未对应。请在 Fiji 确认图像、通道和层面。</p>}
+    <button className="il-primary" disabled={busy||p.exporting} onClick={focus}>返回泳道曲线 ↗</button>
+    <small>峰表与常规 WB 结果分开。关闭泳道曲线后恢复面板。跳过和排除均不填零。</small>
   </section>
 }
 function Guide({wb}){
@@ -278,16 +353,17 @@ export function Panel({memory,rpc,compose}){
   }
   const bind=q=>run(q,data?.imageId?'切换会替换当前预览。请先在 Fiji 保存要保留的修改。继续？':null)
   return <div className="il-shell" lang="zh-CN"><style>{css}</style><main>
-    <header><div className="il-brand"><i><Mark size={28}/></i><div><h2>像析</h2><span>FijiPilot  /  0.9</span></div></div>
+    <header><div className="il-brand"><i><Mark size={28}/></i><div><h2>像析</h2><span>{__PILOT_BUILD_LABEL__}</span></div></div>
       <div className="il-controls">
         <span className={'il-state '+(connected?'il-on':'')}>{connected?'Fiji 已连接':busy?'连接中…':'等待连接'}</span>
         <button disabled={busy||!!confirm} onClick={()=>run({action:'status'})}>刷新</button>
-        {connected&&<button disabled={busy||!!confirm} onClick={()=>run({action:'focus'})}>显示 Fiji 助手 ↗</button>}
+        {connected&&!data.peakReview&&<button disabled={busy||!!confirm} onClick={()=>run({action:'focus'})}>显示 Fiji 助手 ↗</button>}
       </div>
     </header>
     {err&&<div className="il-alert" role="alert">{err}</div>}
     {confirm&&<div role="alertdialog" aria-label="确认操作" className="il-confirm"><strong>{confirm.question}</strong>
       <div className="il-controls"><button onClick={()=>ask(null)}>返回</button><button className="il-primary" onClick={()=>{ask(null);run(confirm.q,null,false,true)}}>继续</button></div></div>}
+    {connected&&data.peakReview?<Peaks progress={data.peakProgress} focus={()=>run({action:'focus'})} busy={busy||!!confirm}/>:<>
     <fieldset disabled={busy||!!confirm}>
     {(!connected||!supports(data.version,9))&&<Assistant rpc={rpc} compact={!!connected}/>}
     {!connected&&<section className="il-intro">
@@ -310,7 +386,8 @@ export function Panel({memory,rpc,compose}){
       <button disabled={!connected||data?.cellInstances||data?.pointDraft||data?.surveyActive} onClick={()=>bind({action:'demo',mode})}>打开 {mode} 合成示例</button>
     </section>
     {connected&&data.surveyActive&&!data.cellInstances&&<p className="il-alert">已开始逐块查漏或核定对象。请在 Fiji 继续复核、调整参数或切换图像。</p>}
-      {connected&&data.cellInstances&&<p className="il-alert">核引导预览已锁定。请在 Fiji 复核或导出，换图时用「用当前图」重新绑定。</p>}
+    {connected&&data.cellInstances&&(!viewing||!supports(data.version,9))&&<p className="il-alert">实例预览已锁定。请在 Fiji 复核或导出，换图时用「用当前图」重新绑定。</p>}
+    {viewing&&<ReviewActions data={data} run={run} disabled={busy||dirty}/>}
     {switching&&<div role="status" className="il-alert il-line">
       <span>Fiji 仍在预览 {data.params.mode} · {data.title} #{data.imageId}。{dirty?'旧预览有参数草稿。':''}{!data.cellInstances&&'建立新预览后才能编辑所选图像。'}</span>
       <button onClick={restore}>返回当前预览</button>
@@ -327,6 +404,7 @@ export function Panel({memory,rpc,compose}){
     </div>
     </fieldset>
     {viewing&&supports(data.version,5)&&data.params.mode==='WB'&&<small>在 Fiji 的 WB 分析页点「整膜扫描」，从已打开的原图选择目标行并核对背景后导出。</small>}
-    <footer>像析 · FijiPilot 0.9.0 · {busy?'正在与 Fiji 通信…':'面板预览仅供复核。批量处理、模板与导出请在 Fiji 确认。'}</footer>
+    </>}
+    <footer>像析 · {__PILOT_BUILD_LABEL__} · {busy?'正在与 Fiji 通信…':'面板预览仅供复核。批量处理、模板与导出请在 Fiji 确认。'}</footer>
   </main></div>
 }

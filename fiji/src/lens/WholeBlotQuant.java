@@ -14,8 +14,11 @@ final class WholeBlotQuant {
         final List<Rectangle> strips=new ArrayList<>();
         final List<String> flags=new ArrayList<>();
         long n,bgPixels;
-        int clipped;
+        int clipped,marked,backgroundMarked;
+        double minimum=Double.POSITIVE_INFINITY,maximum=Double.NEGATIVE_INFINITY;
+        int lowCount,highCount;
         double columnBg=Double.NaN,columnNet=Double.NaN;
+        double upperBg=Double.NaN,lowerBg=Double.NaN,upperNet=Double.NaN,lowerNet=Double.NaN;
         double localBg=Double.NaN,localNet=Double.NaN;
         Rectangle profileRect;
         double profileRaw=Double.NaN,profileBg=Double.NaN,profileNet=Double.NaN;
@@ -53,6 +56,21 @@ final class WholeBlotQuant {
         for(Row row:a.rows)for(Band b:row.bands)if(b!=skip&&r.intersects(b.rect))return true;
         return false;
     }
+    /** Neumaier summation also protects mixed-sign floating background strips. */
+    private static final class ColumnSum {
+        double sum,correction;
+        void add(double x){
+            double s=sum+x;
+            correction+=Math.abs(sum)>=Math.abs(x)?(sum-s)+x:(x-s)+sum;
+            sum=s;
+        }
+        double value(){return sum+correction;}
+        double net(boolean dark,double raw,Rectangle r){
+            // Width cancels before division. Avoid rounding a mean and then
+            // multiplying it back across the ROI. Exact for integer planes.
+            return (dark?-1:1)*(raw-value()*.5*r.height);
+        }
+    }
     // The user supplied row bounds form a hard limit. Never borrow background
     // from the neighbouring row. The main reported net and manual overrides stay intact.
     private static void local(Analysis a,Row group,Item m){
@@ -70,47 +88,48 @@ final class WholeBlotQuant {
             m.flags.add("排内背景碰到条带，排内净积分留空");return;
         }
         ImageProcessor ip=a.plane.getProcessor();
-        double total=0;double[] strip=new double[height];
+        ColumnSum total=new ColumnSum();double[] strip=new double[height];
         for(Rectangle box:new Rectangle[]{above,below}){
             for(int x=box.x;x<box.x+r.width;x++){
                 for(int y=0;y<height;y++){
                     strip[y]=ip.getf(x,box.y+y);
                     if(!Double.isFinite(strip[y])){m.flags.add("排内背景含非有限像素，排内净积分留空");return;}
                 }
-                total+=Sample.median(strip);
+                total.add(Sample.median(strip));
             }
         }
         m.localStrips.add(above);m.localStrips.add(below);
-        m.localBg=total/(2*r.width);m.localNet=(a.dark?-1:1)*(m.raw-m.localBg*m.n);
+        m.localBg=total.value()/(2.*r.width);m.localNet=total.net(a.dark,m.raw,r);
         if(gap<a.settings.gap)m.flags.add("排内背景间距缩为 "+gap+" px");
         if(height<3)m.flags.add("排内背景过窄");
     }
-    static Item measure(Analysis a,int row,int lane) {
+    static Item measure(Analysis a,int row,int lane) {return calculate(a,row,lane,true);}
+    static Item conventional(Analysis a,int row,int lane) {return calculate(a,row,lane,false);}
+    private static Item calculate(Analysis a,int row,int lane,boolean details) {
         ImageProcessor ip=a.plane.getProcessor();
         Row group=a.rows.get(row);
         Band band=group.bands.get(lane);Rectangle r=band.rect;
         a.validate(r);
         Item m=new Item(row+1,lane+1,band);
         if(a.printed)m.flags.add(BlotAnnotation.WARNING);
+        if(a.panel!=null)m.flags.add(BlotCaption.WARNING);
         if(group.frameRisk)m.flags.add(BlotFrame.CAUTION);
         int limit=ip.getBitDepth()==8?255:65535;
         double compensation=0;
-        int extreme=a.dark?limit:-1,plateau=0;
         for(int y=r.y;y<r.y+r.height;y++)for(int x=r.x;x<r.x+r.width;x++){
             double v=ip.getf(x,y);check(Double.isFinite(v),"条带含非有限像素");
             double sum=m.raw+v;
             if(ip.getBitDepth()==32)compensation+=Math.abs(m.raw)>=Math.abs(v)?(m.raw-sum)+v:(v-sum)+m.raw;
             m.raw=sum;m.n++;
-            if(ip.getBitDepth()!=32){
-                if(a.dark?v==0:v==limit)m.clipped++;
-                if(a.dark?v<extreme:v>extreme){extreme=(int)v;plateau=1;}
-                else if(v==extreme)plateau++;
-            }
+            if(v<m.minimum){m.minimum=v;m.lowCount=1;}else if(v==m.minimum)m.lowCount++;
+            if(v>m.maximum){m.maximum=v;m.highCount=1;}else if(v==m.maximum)m.highCount++;
         }
         m.raw+=compensation;m.mean=m.raw/m.n;
+        double extreme=a.dark?m.minimum:m.maximum;int plateau=a.dark?m.lowCount:m.highCount;
+        if(ip.getBitDepth()!=32&&extreme==(a.dark?0:limit))m.clipped=plateau;
         boolean overlap=clash(a,r,band);
         if(overlap)m.flags.add("条带框重叠，净积分留空");
-        else{
+        else if(details){
             local(a,group,m);
             BlotProfileCheck.calculate(a,group,m);
         }
@@ -118,9 +137,20 @@ final class WholeBlotQuant {
         if(m.clipped>0)m.flags.add("信号到达位深极值 "+m.clipped+" px");
         if(r.x==0||r.y==0||r.x+r.width==ip.getWidth()||r.y+r.height==ip.getHeight())m.flags.add("条带触边");
         if(group.bands.stream().anyMatch(b->!b.rect.getSize().equals(r.getSize())))m.flags.add("同行框尺寸不一致");
-        if(band.background!=null){
+        if(band.lowerBackground!=null){
+            check(band.background!=null,"两侧背景缺少上框");
+            a.validate(band.background);a.validate(band.lowerBackground);
+            m.flags.add("已单独核定两侧背景，暂不计算内参比值");
+            if(clash(a,band.background,null)||clash(a,band.lowerBackground,null))
+                m.flags.add("核定背景与候选条带重叠，两侧均不使用");
+            else{
+                m.strips.add(new Rectangle(band.background));
+                m.strips.add(new Rectangle(band.lowerBackground));
+            }
+        }else if(band.background!=null){
             a.validate(band.background);
-            if(clash(a,band.background,null))m.flags.add("手绘背景与候选条带重叠");
+            if(band.reviewedSide!=0)m.flags.add("已单独核定"+(band.reviewedSide<0?"上":"下")+"侧背景，暂不计算内参比值");
+            if(clash(a,band.background,null))m.flags.add(band.reviewedSide==0?"手绘背景与候选条带重叠":"核定背景与候选条带重叠");
             else m.strips.add(new Rectangle(band.background));
         }else{
             int gap=a.settings.gap,h=Math.max(2,(r.height+1)/2);
@@ -134,6 +164,12 @@ final class WholeBlotQuant {
             if(group.gridArea!=null)for(Rectangle s:m.strips)if(!group.gridArea.contains(s)){
                 m.flags.add("常规背景越出排框，请排除相邻行干扰");break;
             }
+        }
+        if(a.marks!=null){
+            m.marked=a.marks.count(r);m.backgroundMarked=a.marks.count(m.strips);
+            if(m.marked+m.backgroundMarked>0)m.flags.add(a.marks.note(m.marked,m.backgroundMarked));
+            if(details&&(a.marks.count(m.localStrips)>0||a.marks.count(m.profileRect)>0))
+                m.flags.add("排内背景或轮廓试算区含疑似彩色标记");
         }
         if(m.strips.isEmpty()){m.flags.add("常规背景不可用，常规净积分留空");return m;}
         Sample[] samples=new Sample[m.strips.size()];
@@ -157,19 +193,31 @@ final class WholeBlotQuant {
             m.flags.add("上下背景差异较大");
         if(!overlap){
             m.net=(a.dark?-1:1)*(m.raw-m.bg*m.n);
+            if(samples.length==2){
+                m.upperBg=samples[0].median;m.lowerBg=samples[1].median;
+                m.upperNet=(a.dark?-1:1)*(m.raw-m.upperBg*m.n);
+                m.lowerNet=(a.dark?-1:1)*(m.raw-m.lowerBg*m.n);
+            }
+            if(!details)return m;
             // Estimate each column independently. The two strips have equal vertical offsets.
             // This preserves slowly varying local illumination, lane shading and vertical streaks.
-            if(band.background==null&&m.strips.size()==2&&m.strips.get(0).height>=3&&m.bgPixels<=2000000){
-                double sum=0;
+            if((band.background==null||band.lowerBackground!=null)&&m.strips.size()==2&&m.strips.get(0).height>=3&&m.bgPixels<=2000000){
+                if(m.strips.stream().anyMatch(s->s.x!=r.x||s.width!=r.width||s.height!=m.strips.get(0).height)){
+                    m.flags.add("两侧背景与带框未按列对齐，逐列净积分留空");
+                    return m;
+                }
+                ColumnSum sum=new ColumnSum();
                 for(Rectangle s:m.strips){
                     double[] v=new double[s.height];
                     for(int x=s.x;x<s.x+s.width;x++){
                         for(int k=0;k<s.height;k++)v[k]=ip.getf(x,s.y+k);
-                        sum+=Sample.median(v);
+                        sum.add(Sample.median(v));
                     }
                 }
-                m.columnBg=sum/(2*r.width);
-                m.columnNet=(a.dark?-1:1)*(m.raw-m.columnBg*m.n);
+                m.columnBg=sum.value()/(2.*r.width);
+                // Cancel the equal strip width analytically. For integer images
+                // twice the sum of column medians and the final product are exact.
+                m.columnNet=sum.net(a.dark,m.raw,r);
                 if(Math.abs(m.columnNet-m.net)>.15*Math.max(1e-9,Math.abs(m.net)))m.flags.add("逐列与整块净积分差异 >15%");
             }
             if(Double.isFinite(m.localNet)&&!m.localStrips.equals(m.strips)&&Math.abs(m.localNet-m.net)>.15*Math.max(1e-9,Math.abs(m.net)))

@@ -1,0 +1,28 @@
+FijiPilot 0.9.1 preview 2. Research use with human review only.
+These local models were trained for the accompanying Fiji plugin. No training
+images, feedback libraries or remote inference credentials are distributed.
+
+Non-commercial research models, CC BY-NC 4.0
+https://creativecommons.org/licenses/by-nc/4.0/
+prospc-1.bin, prospc-order.bin and tissue-box-1.bin
+Melanie Dohmen, Mirja Mittermaier and Andreas Hocke (2024).
+Human Lung Tissue Microscopy v1, https://doi.org/10.5281/zenodo.10669918
+Images and annotations were transformed for training local segmentation,
+box-guided proposals, review selection and order. L1 and L3 were used for
+fitting. Approximate boxes were simulated. The assay and tissue modes
+require explicit user selection. See also lens/research-NOTICE.txt.
+
+Nuclear section detector and review ranking
+section-nuclei-1.bin, section-check-1.bin, section-miss-1.bin,
+nuc-pair-gain.bin and nuc-pair-risk.bin
+Can Shi, Jinghong Fan, Zhonghan Deng et al.
+CellBinDB: A Large-Scale Multimodal Annotated Dataset
+https://doi.org/10.5281/zenodo.15370205 (CC0)
+https://doi.org/10.1093/gigascience/giaf069
+Used 160 ssDNA training fields and transformed annotation masks.
+Section detector training also used the nuclear training sets referenced in
+lens/compact-nuclei-NOTICE.txt and synthetic examples. DAPI and tonsil
+validation fields were not training examples. A pair of decision forests
+was fitted on 2081 disagreements in the ssDNA training set. Their scores
+are ordering aids, not calibrated probabilities. Do not treat an expanded
+nuclear region as a cell boundary or a marker-positive cell. No endorsement.

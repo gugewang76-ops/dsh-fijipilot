@@ -14,6 +14,9 @@ public final class PointContourTest {
             a.cellOutput.bodyImage.set(x,y,(int)(70+(.22+.16*Math.sin(y*11.5+x*66.))*10000*Math.exp(-r*r/198)));
             a.cellOutput.nuclearImage.set(x,y,(int)(7+4000*Math.exp(-r*r/66)));
         }
+        // Keep the native channels synchronized with this synthetic detector fixture.
+        a.src.getStack().setPixels(a.cellOutput.nuclearImage.getPixelsCopy(),1);
+        a.src.getStack().setPixels(a.cellOutput.bodyImage.getPixelsCopy(),2);
         return a;
     }
     static Analysis trialScene()throws Exception{
@@ -83,6 +86,7 @@ public final class PointContourTest {
         p.commit(a,new OvalRoi(71,34,28,28));
         check(a.result.rows.size()==2&&a.cellEdits.get(0).prompted&&a.cellEdits.get(0).pixels.length!=p.count,"ignored manual change");
         check("1".equals(a.result.summary.get("pointAssisted"))&&a.result.boundaryReview.get(0).contains("point_assisted"),"no audit");
+        check(a.cellEdits.get(0).preset==10&&"1".equals(a.result.summary.get("clickAdjusted"))&&a.result.boundaryReview.get(0).contains("手改点选"),"missing redrawn record");
         CellReviewTest.verify(a);
         reject(()->p.commit(a,p.roi));
         reject(()->PointContour.prepare(a,choose,m));
@@ -92,11 +96,13 @@ public final class PointContourTest {
         check(q.target.id==1&&q.target.pending,"wrong contour");
         q.commit(a,(Roi)q.roi.clone());
         check(a.result.rows.size()==1&&a.cellEdits.get(0).choice==2&&a.cellEdits.get(0).pixels.length==q.count,"replacement");
+        check(a.cellEdits.get(0).preset==9&&"1".equals(a.result.summary.get("clickAccepted"))&&!a.result.summary.containsKey("boxAccepted"),"point accepted");
         CellReviewTest.verify(a);a.undo();
         a.cellOutput.checks.remove(1);a.compute();
         PointContour added=PointContour.prepare(a,new PointRoi(85,48),m);
         check(added.target==null,"spurious review origin");added.commit(a,added.roi);
         check(a.cellEdits.get(0).choice==3&&a.result.rows.size()==2,"point addition");
+        check(a.cellEdits.get(0).preset==9&&a.result.boundaryReview.get(0).contains("采纳点选补入"),"addition acceptance");
         CellReviewTest.verify(a);a.undo();
         reject(()->PointContour.prepare(a,points(85,89),m));
         reject(()->PointContour.prepare(a,points(85,152),m));

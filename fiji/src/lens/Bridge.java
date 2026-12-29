@@ -99,6 +99,7 @@ final class Bridge {
                 if(!running()||!desk.isDisplayable())throw new IllegalStateException("已断开");
                 if(path.equals("/v1/advice/claim"))return desk.advice.claim();
                 if(path.equals("/v1/advice/result"))return desk.advice.receive(form);
+                desk.acknowledged();
                 return desk.remote(form);
             });
             SwingUtilities.invokeLater(job);

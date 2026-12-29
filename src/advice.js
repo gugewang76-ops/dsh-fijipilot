@@ -3,7 +3,7 @@ import {join} from 'node:path'
 import {homedir} from 'node:os'
 import {request} from 'node:http'
 import {load} from './bridge.js'
-import {fields,validate,summaryKeys,cellMeasurements} from './contract.js'
+import {fields,validate,summaryKeys,cellMeasurements,validSignalState} from './contract.js'
 
 // Only Fiji's local confirmation creates this marker. Neither the panel nor
 // fijipilot_fiji can enqueue a model request or claim a model result.
@@ -33,10 +33,16 @@ function inputs(job){
   }
   if(['px²','µm²','μm²'].includes(job.summary?.areaUnit))summary.areaUnit=job.summary.areaUnit
   if(typeof job.summary?.ratios==='string'&&/^[0-9 /eE.+—-]{1,1800}$/.test(job.summary.ratios))summary.ratios=job.summary.ratios
-  if(m==='IF'&&(job.params?.cellInstances===true||job.summary?.instanceSeparation==='cells')){
+  const nuclear=job.summary?.instanceSeparation==='nuclear_regions'||['FP-Compact-1','FP-Section-1','FP-Mosaic-1','FP-Scales-1'].includes(job.summary?.seedAlgorithm)
+  if(m==='IF'&&(job.params?.cellInstances===true||job.summary?.instanceSeparation==='cells'||nuclear)){
     params.cellInstances=true
-    cellMeasurements(summary,params)
+    if(['unresolved','no_supported_proposal'].includes(job.summary?.membraneCountStatus)&&!(summary.count>0)){
+      params.countUnresolved=true
+      for(const key of ['count','positivePixels','positivePercent','positiveMean','positiveArea'])delete summary[key]
+    }
+    cellMeasurements(summary,params,nuclear,job.summary?.nuclearRimPx)
   }
+  if(m==='IF'&&validSignalState(job.summary?.signalState))summary.signalState=job.summary.signalState
   const warnings=[]
   // Only fixed categories. Do not send the original text, paths or titles.
   if(Array.isArray(job.warnings)){
@@ -54,7 +60,8 @@ const system=[
 '只输出一个 JSON 对象，示例 {"answer":"用简体中文说明测量依据和需要核对的参数。","action":"preview","minArea":5}。answer 80 到 260 字。最多一个供用户确认的动作。回答问题、证据不足、用户未要求修改或指令模糊时使用 {"answer":"…","action":"none"}。',
 '允许 action 为 none、preview、detect（仅 WB 重新找框）、suggest（WB 建议布局或 IF 对比阈值）、foreground（仅 IF 候选前景）、undo。只有 preview 可加参数，全部和 action 同级，只改用户明确要求的值。无文件、导出或执行代码能力。',
 'IF 的 channel 是定量通道，荧光强度和阈值测量来自此通道。summary.structureChannel 仅指生成前景选区的结构通道，两者可以相同或不同。不要将结构通道当成定量通道，不要更改任一通道。',
-'当 params.cellInstances 为 true，count 是当前整细胞实例数。cellPercent 是实例覆盖率，cellArea 和 cellMean 对应这些轮廓，均不能说明有多少阳性细胞。只解释数值并建议核对，必须用 action=none。没有收到双通道指标或整膜结果时请用户在 Fiji 查看，不要猜测。',
+'IF 的 summary.signalState 仅描述原始测量区。all_zero 为全部像素实测 0，constant 为恒定非零，single_pixel 为单个像素，varied 为有变化。不可由此判定阴性或零对象。前三种只解释核对通道、当前平面、选区和对照的方法，action 必须为 none。禁止将空白测量项当成零。',
+'当 params.cellInstances 为 true，count 是当前轮廓数量。params.countUnresolved 为 true 表示本图自动定位未能确定计数，禁止据此填 0 或推断无细胞，建议在 Fiji 核对原图、通道和边界。若有 params.measurementRegion，nucleus 指仅核，nucleusPlusRim 含核与估计外扩区，nuclearRegionUnspecified 表示核区范围待核实。regionPercent、regionArea、regionMean 只描述这些区域，不能视为整细胞或膜。常规整细胞模式的 cellPercent 是实例覆盖率，cellArea 和 cellMean 对应这些轮廓。两种情况都不能说明有多少阳性细胞。只解释数值并建议核对，必须用 action=none。没有收到双通道指标或整膜结果时请用户在 Fiji 查看，不要猜测。',
 '若用户询问核区识别或分离粘连核，只作说明并给 action=none。FijiPilot 0.4 及以上可在 Fiji 的「视觉分割」页将「分割模型」从「通用亮区」改成「实图核区」，核对通道后点「整图识别」，检查轮廓后点「采纳为分析区」。在 Fiji 的「分析」页勾选「粘连核」会自动开启分水岭。普通 watershed 无法代替这项设置。不能断言用户当前版本、模型、采纳状态或细胞数。',
 'IF 参数可用 threshold (otsu,triangle,li,fixed,review)、low、high、minArea、physical（布尔，true 代表 μm²，false 代表 px²）、watershed、excludeEdge。固定阈值必须带 threshold=fixed。不要混淆过滤前阈值面积和过滤后阳性面积。WB 参数可用 lanes(1~128)、rows(1或2)、boxW、boxH、gap、dark（布尔，暗带亮底时为 true）。'
 ].join('\n')
@@ -70,7 +77,7 @@ export function proposal(raw,params){
   const ifMode=params.mode==='IF'
   const allowed=ifMode?ifKeys:wbKeys
   const bad=()=>no('建议动作或数值需要进一步核实，已拦截。请明确指定单位和要修改的参数。')
-  if(params.cellInstances&&action!=='none')return no('当前为整细胞预览。请在 Fiji 计数复核页核查轮廓。已拦截参数修改建议。')
+  if(params.cellInstances&&action!=='none')return no('当前按实例预览。请在 Fiji 计数复核页核查轮廓。已拦截参数修改建议。')
   if(!['none','suggest','undo','preview',ifMode?'foreground':'detect'].includes(action))return bad()
   const keys=Object.keys(patch)
   if(action!=='preview')return keys.length?bad():{answer:text,action}
@@ -107,7 +114,10 @@ export async function advise(services,job,signal){
     }
     if(!raw.trim())return no('DSH 模型未返回内容，请检查默认模型配置和连接。未自动重试。')
     if(!finished)return no('模型回复未完整生成，没有调整分析参数。可缩短问题再试。')
-    return proposal(raw,data.params)
+    const answer=proposal(raw,data.params)
+    if(['all_zero','constant','single_pixel'].includes(data.summary.signalState)&&answer.action!=='none')
+      return no('测量区只有一种原始读数，未提供参数修改。请检查当前平面、测量通道和选区，再和对照比较。实测零值与没有测量不同。')
+    return answer
   }catch{
     signal.throwIfAborted()
     if(stop.aborted)return no('DSH 模型等待超时，本次未自动重试。可以继续使用本地分析。')

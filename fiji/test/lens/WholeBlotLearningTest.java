@@ -49,6 +49,41 @@ public class WholeBlotLearningTest {
         Band reset=target.bands.get(1);
         target.bands.set(1,reset.adjust(reset.detected));
         ok(copy.learn(q,0).changed==1,"explicit return to detector geometry");
+        Analysis per=find(WholeBlotTest.synthetic(311,true),new Settings());
+        WholeBlotLearning example=new WholeBlotLearning(per,model.save());
+        WholeBlotLearning.Preview firstPreview=example.preview(per,0);
+        Row manual=per.rows.get(0);manual.include=true;
+        Band unchanged=manual.bands.get(0),applied=manual.bands.get(1),left=manual.bands.get(2);
+        double baseValue=WholeBlotQuant.measure(per,0,0).net;
+        firstPreview.decide(per,unchanged,false);
+        ok(unchanged.choice==Band.Choice.KEEP&&unchanged.rect.equals(unchanged.detected)&&manual.include,"retained detector");
+        ok(baseValue==WholeBlotQuant.measure(per,0,0).net,"retained integral");
+        ok(unchanged.copy().choice==Band.Choice.KEEP,"undo snapshot");
+        try{firstPreview.decide(per,unchanged,true);throw new AssertionError("consumed twice");}catch(IllegalArgumentException expected){checks++;}
+        double isolated=firstPreview.trial(per,1,true).net;
+        firstPreview.decide(per,applied,true);
+        ok(WholeBlotQuant.measure(per,0,1).net==isolated&&!manual.include&&applied.choice==Band.Choice.ACCEPT,"isolated trial");
+        ok(!left.personal&&!left.edited&&left.choice==Band.Choice.NONE,"neighbour did not change");
+        WholeBlotLearning.Preview remaining=example.preview(per,0);
+        ok(!remaining.boxes.containsKey(applied)&&!remaining.boxes.containsKey(unchanged),"cannot stack");
+        remaining.apply(per);
+        WholeBlotLearning.Counts vote=example.learn(per,0);
+        ok(vote.accepted==1&&vote.kept==1&&vote.adjusted==0&&vote.changed==2,"bulk application never trains");
+        ok(example.learn(per,0).repeat==2,"repeated decision");
+        WholeBlotLearning reread=new WholeBlotLearning(per,example.save());
+        Analysis revisit=find(WholeBlotTest.synthetic(311,true),new Settings());
+        WholeBlotLearning.Preview replay=reread.preview(revisit,0);
+        ok(!replay.boxes.containsKey(revisit.rows.get(0).bands.get(0)),"honour rejected shift");
+        ok(applied.rect.equals(replay.boxes.get(revisit.rows.get(0).bands.get(1))),"honour confirmed shift");
+        Band manualReplacement=applied.adjust(applied.detected);manual.bands.set(1,manualReplacement);
+        ok(example.learn(per,0).kept==1&&example.refs.size()==3,"change mind once");
+        WholeBlotLearning oscillate=new WholeBlotLearning(per,null);
+        for(int j=0;j<2;j++){
+            WholeBlotLearning.Example e=WholeBlotLearning.feature(per,unchanged.detected);
+            e.key+=j+1;e.v[4]=0;e.v[5]=j==0?.31:-.19;e.v[6]=e.v[7]=1;
+            oscillate.refs.add(e);
+        }
+        ok(!oscillate.preview(revisit,0).boxes.containsKey(revisit.rows.get(0).bands.get(0)),"opposing examples must abstain");
         Analysis wrong=find(WholeBlotTest.synthetic(301,false),new Settings());
         try{new WholeBlotLearning(wrong,model.save());throw new AssertionError("wrong polarity");}
         catch(IllegalArgumentException expected){checks++;}

@@ -15,7 +15,7 @@ import java.util.*;
 final class InstanceLearner {
     private static final int MAGIC = 0x46504931; // FPI1
     private static final int REVIEW=0x46504933;
-    private static final int OBJECTS=0x46504934,ROUNDS=0x46504935,GROUPED=0x46504936;
+    private static final int OBJECTS=0x46504934,ROUNDS=0x46504935,GROUPED=0x46504936,MEASURED=0x46504937;
     final ReviewProfile reviews=new ReviewProfile();
     final ObjectVotes objects=new ObjectVotes();
     private static final int WITH_VETO=0x46504932;
@@ -37,7 +37,7 @@ final class InstanceLearner {
     private static InstanceLearner read(byte[] payload) throws IOException {
         if(payload == null || payload.length < 16)throw new IOException("缺少分合经验或文件不完整");
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(payload));
-        int magic=in.readInt();if(magic!=MAGIC&&magic!=WITH_VETO&&magic!=REVIEW&&magic!=OBJECTS&&magic!=ROUNDS&&magic!=GROUPED)throw new IOException("分合经验格式不兼容");
+        int magic=in.readInt();if(magic!=MAGIC&&magic!=WITH_VETO&&magic!=REVIEW&&magic!=OBJECTS&&magic!=ROUNDS&&magic!=GROUPED&&magic!=MEASURED)throw new IOException("分合经验格式不兼容");
         int bits = in.readUnsignedShort(), channel = in.readUnsignedShort();
         if((bits != 8 && bits != 16 && bits != 32) || channel < 1 || channel > 1024)
             throw new IOException("分合经验通道或位深异常");
@@ -55,8 +55,9 @@ final class InstanceLearner {
             }
         }
         if(magic==REVIEW)model.reviews.read(in);
-        if(magic==GROUPED){
-            model.reviews.read(in,true);
+        if(magic==GROUPED||magic==MEASURED){
+            model.reviews.read(in,true,magic==MEASURED);
+            if(magic==MEASURED&&!model.reviews.rich())throw new IOException("复核顺序特征缺失");
             int hasObject=in.readUnsignedByte();
             if(hasObject>1)throw new IOException("单细胞反馈标识无效");
             if(hasObject==1)model.objects.read(in,true);
@@ -67,19 +68,37 @@ final class InstanceLearner {
             if(hasBoundary==1)model.reviews.read(in);
             model.objects.read(in,magic==ROUNDS);
         }
-        if(in.available()!=0 || model.splits.isEmpty() && model.merges.isEmpty() && model.keepSingle.isEmpty() && model.keepSeparate.isEmpty() && model.objects.empty())
+        if(in.available()!=0 || model.splits.isEmpty() && model.merges.isEmpty() && model.keepSingle.isEmpty() && model.keepSeparate.isEmpty() && model.objects.empty() && model.reviews.empty())
             throw new IOException("分合经验长度异常");
         return model;
     }
 
-    static String describe(byte[] payload) throws IOException {
+    static String report(byte[] data,String key)throws IOException{
+        InstanceLearner model=read(data);
+        ObjectVotes v=model.objects;v.shore(key.startsWith("if-prospc2-"));
+        return "已计入的候选    "+v.order(true).lines()+"\n\n尚未计入的候选    "+v.order(false).lines()+
+            "\n\n分合反馈    "+(model.reviews.empty()?"尚无明确反馈":model.reviews.summary().replaceFirst("^ · ",""))+
+            "\n\n单细胞核对方法\n每次留出一整轮，只用其他轮学习。比较同一轮需要修正和选择保留的对象，平局计半对。"+
+            "至少 5 轮、修正和保留各 5 例、4 轮可成对比较，且改善达到要求才用于新特征。还会在每轮内打乱决定 511 次，若 4 次或以上得到同样或更一致的特征差异，就暂停跨轮排序。"+
+            "多轮纠错同时按提交顺序回放，预测每轮时只用更早记录，并核查前几位是否漏掉更多修正。"+
+            "每个实验配置最多保留 320 条单细胞记录，优先保留不同轮次和决定。相同特征重记会更新原判断。"+
+            "同一图追加反馈可能归入已有轮次。轮次不代表独立样本，排序也不代表识别准确率。"+
+            "\n\n只有在新图加载这个版本后，排序才可能改变。可用「只排复核顺序」查看，不会自动修改轮廓。";
+    }
+    static String describe(byte[] payload) throws IOException {return describe(payload,"");}
+    static String describe(byte[] payload,String key) throws IOException {
         InstanceLearner model=read(payload);
+        model.objects.shore(key.startsWith("if-prospc2-"));
         return "分开 "+model.splits.size()+" 例，合并 "+model.merges.size()+" 例"+(model.keepSingle.isEmpty()&&model.keepSeparate.isEmpty()?"":"，保留 "+(model.keepSingle.size()+model.keepSeparate.size())+" 例")+model.reviews.summary()+model.objects.summary();
     }
 
     static byte[] feedback(byte[] previous,Analysis a)throws IOException{
         byte[] next=a.instanceEdits.isEmpty()?previous:learn(previous,a.gray,a.p,a.regions,a.instanceStart,a.instanceEdits);
-        if(!a.kept.isEmpty())next=withNegatives(next,a,a.kept);
+        if(!a.kept.isEmpty()){
+            List<BoundaryAdvisor.Hint> automatic=new ArrayList<>();
+            for(BoundaryAdvisor.Hint h:a.kept)if(!h.contrast&&!h.orderOnly)automatic.add(h);
+            if(!automatic.isEmpty())next=withNegatives(next,a,automatic);
+        }
         InstanceLearner m=forField(next,a);
         int round=m.reviews.submission(a.instanceEdits,a.kept);
         for(InstanceChange edit:a.instanceEdits){
@@ -97,13 +116,13 @@ final class InstanceLearner {
         ByteArrayOutputStream buffer=new ByteArrayOutputStream();
         DataOutputStream out=new DataOutputStream(buffer);
         boolean veto=!objects.empty()||!reviews.empty()||!keepSingle.isEmpty()||!keepSeparate.isEmpty();
-        out.writeInt(!reviews.empty()?GROUPED:!objects.empty()?ROUNDS:veto?WITH_VETO:MAGIC);out.writeShort(bits);out.writeShort(channel);
+        out.writeInt(reviews.rich()?MEASURED:!reviews.empty()?GROUPED:!objects.empty()?ROUNDS:veto?WITH_VETO:MAGIC);out.writeShort(bits);out.writeShort(channel);
         for(List<float[]> bank:banks(veto)){
             out.writeInt(bank.size());
             for(float[] a:bank)for(float v:a)out.writeFloat(v);
         }
         if(!reviews.empty()){
-            reviews.write(out,true);out.writeByte(objects.empty()?0:1);
+            reviews.write(out,true,reviews.rich());out.writeByte(objects.empty()?0:1);
         }else if(!objects.empty())out.writeByte(0);
         if(!objects.empty())objects.write(out);
         out.flush();return buffer.toByteArray();
@@ -144,11 +163,14 @@ final class InstanceLearner {
     }
     static InstanceLearner forField(byte[] bytes,Analysis a)throws IOException {
         InstanceLearner m=bytes==null?new InstanceLearner(a.gray.getBitDepth(),a.p.channel):read(bytes);
-        m.check(a.gray,a.p);return m;
+        m.check(a.gray,a.p);
+        m.objects.shore(a.cellOutput!=null&&ShoreCells.NAME.equals(a.cellOutput.summary.get("seedAlgorithm")));
+        return m;
     }
     static byte[] withNegatives(byte[] bytes,Analysis a,List<BoundaryAdvisor.Hint> rejected)throws IOException{
         InstanceLearner m=forField(bytes,a);
         for(BoundaryAdvisor.Hint h:rejected){
+            if(h.contrast)throw new IllegalArgumentException("核分歧反馈仅用于复核队列");
             List<float[]> veto=h.split?m.keepSingle:m.keepSeparate;
             if(nearest(h.vector,veto)<1e-5)continue;
             veto.add(h.vector.clone());
@@ -185,9 +207,30 @@ final class InstanceLearner {
         return 1-same;
     }
 
+    private static int root(int[] links,int k){
+        while(links[k]>=0){int j=links[k];if(links[j]>=0)links[k]=links[j];k=j;}
+        return k;
+    }
+    static void closeExcluded(int[] old,int n,int[] now,int m,BitSet left,BitSet right){
+        if(left.isEmpty()&&right.isEmpty())return;
+        int[] links=new int[n+m+1];Arrays.fill(links,-1);
+        for(int p=0;p<old.length;p++){
+            if((p&65535)==0)interrupted();
+            if(old[p]==0||now[p]==0)continue;
+            int i=root(links,old[p]),j=root(links,n+now[p]);
+            if(i==j)continue;
+            if(links[i]>links[j]){int t=i;i=j;j=t;}
+            links[i]+=links[j];links[j]=i;
+        }
+        BitSet seen=new BitSet();
+        for(int i=left.nextSetBit(1);i>=0;i=left.nextSetBit(i+1))seen.set(root(links,i));
+        for(int j=right.nextSetBit(1);j>=0;j=right.nextSetBit(j+1))seen.set(root(links,n+j));
+        for(int i=1;i<=n;i++)if(seen.get(root(links,i)))left.set(i);
+        for(int j=1;j<=m;j++)if(seen.get(root(links,n+j)))right.set(j);
+    }
     // Map a label from one partition to its unique parent in another.
     // Ambiguous interfaces after compound edits are not training examples.
-    private int changed(DenseSplit objects,int count,int[] ids,int[] other,boolean split){
+    private int changed(DenseSplit objects,int count,int[] ids,int[] other,boolean split,BitSet exclude){
         int[] parent=new int[count+1];
         for(int i=0;i<ids.length;i++){
             int id=ids[i];
@@ -198,7 +241,7 @@ final class InstanceLearner {
         int changes=0;
         List<float[]> bank=split?splits:merges;
         for(DenseMerge.Pair pair:objects.pairs()){
-            if(parent[pair.a]<=0 || parent[pair.a]!=parent[pair.b])continue;
+            if(exclude.get(pair.a)||exclude.get(pair.b)||parent[pair.a]<=0 || parent[pair.a]!=parent[pair.b])continue;
             float[] x=features(pair);
             if(x==null)continue;
             changes++;
@@ -239,10 +282,25 @@ final class InstanceLearner {
             accepted=edit.apply(gray,p,regions,accepted);
         }
         int[] old=DenseEdit.copy(gray,p,initial),now=DenseEdit.copy(gray,p,accepted);
-        int n=model.changed(objects(gray,p,old,initial),initial.rows.size(),old,now,MERGE);
-        n+=model.changed(objects(gray,p,now,accepted),accepted.rows.size(),now,old,SPLIT);
-        if(n==0)throw new IllegalArgumentException("没有可学习的净变化。请选接触边至少 3 像素、每侧至少 12 像素、总面积不超过 25000 像素且分界明确的实例");
-        return model.pack();
+        // Location-only suggestions are used to learn review order
+        // only. Exclude the whole affected component on BOTH partitions,
+        // including combinations of a redraw and later manual edits. Other
+        // independent manual corrections remain eligible on this image.
+        BitSet left=new BitSet(),right=new BitSet();
+        for(InstanceChange op:edits){
+            BoundaryAdvisor.Hint location=op.hint!=null?op.hint:op.original;
+            if(location==null||!location.orderOnly)continue;
+            for(int[] side:new int[][]{location.first,location.second})for(int j:side){
+                left.set(old[j]);right.set(now[j]);
+            }
+        }
+        closeExcluded(old,initial.rows.size(),now,accepted.rows.size(),left,right);
+        int n=model.changed(objects(gray,p,old,initial),initial.rows.size(),old,now,MERGE,left);
+        n+=model.changed(objects(gray,p,now,accepted),accepted.rows.size(),now,old,SPLIT,right);
+        if(n==0&&left.isEmpty())throw new IllegalArgumentException("没有可学习的净变化。请选接触边至少 3 像素、每侧至少 12 像素、总面积不超过 25000 像素且分界明确的实例");
+        // The review votes are attached by feedback() after geometry.
+        // Never serialize an empty intermediate model for a review-only edit.
+        return n==0?previous:model.pack();
     }
 
     private static void interrupted(){

@@ -1,0 +1,11 @@
+FijiPilot 0.9.1 — model additions
+For research with manual verification. Values used for review are not probabilities.
+
+membrane-1.bin, membrane-check-1.bin, membrane-click-1.bin
+Bright-membrane mIF, dark interior. New weights trained in this project on the X98655X5 development partition of CellBinDB with synthetic controls and simulated clicks. No Z field was used for fitting. Source: Shi et al., CellBinDB, https://doi.org/10.5281/zenodo.15370205 (CC0 1.0). Article https://doi.org/10.1093/gigascience/giaf069.
+
+prospc-focus-1.bin, prospc-click-1.bin — NONCOMMERCIAL RESEARCH ONLY
+Derived from Human Lung Tissue Microscopy v1, Melanie Dohmen, Mirja Mittermaier and Andreas Hocke (2024), https://doi.org/10.5281/zenodo.10669918.
+CC BY-NC 4.0, https://creativecommons.org/licenses/by-nc/4.0/
+Changes: DAPI and proSPC channel pairing, normalized intensity, transformed annotations, simulated clicks, out-of-fold candidate re-evaluation and training new weights on L1 and L3. The new proSPC weights are provided under CC BY-NC 4.0. Contact the rights holders for commercial use. No affiliation or endorsement is implied.
+No original research image, user feedback or private experiment is included in these weights. For earlier resources see the accompanying NOTICES and THIRD_PARTY.md.

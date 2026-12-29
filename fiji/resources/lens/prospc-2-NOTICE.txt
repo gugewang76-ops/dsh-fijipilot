@@ -1,0 +1,12 @@
+FP-proSPC-2 / DAPI-assisted tissue contours and object review
+For non-commercial research use only. Not validated for clinical use.
+This package includes derived weights (prospc-2.bin and prospc-quality-2.bin).
+Image source and instance annotations: Melanie Dohmen, Mirja Mittermaier,
+Andreas Hocke. Human Lung Tissue Microscopy, 2024.
+https://doi.org/10.5281/zenodo.10669918
+Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)
+https://creativecommons.org/licenses/by-nc/4.0/
+Adaptations: aligned intensity pairs converted to unsigned grayscale, labels split by
+marker, five prediction fields learned from the L1 and L3 subset and ranked with an
+out-of-fold forest. Development selection on L4. No images in the weights bundle.
+Network and scoring code implemented for FijiPilot. No endorsement is implied.

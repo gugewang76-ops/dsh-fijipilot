@@ -77,6 +77,8 @@ final class BlotReference {
                 BlotAudit.Slot ref=controls.get(slot.loaded);
                 if(reason.isEmpty())BlotAudit.require(ref!=null);
                 String fail=reason.isEmpty()?compare(slot,ref,pitch):reason;
+                if(fail.isEmpty()&&!target.sample(slot.loaded).equals(base.sample(slot.loaded)))
+                    fail="上样代号不一致或仅一排有代号";
                 lines.add(new Pair(i,reference,slot.loaded,slot.item,ref==null||!reason.isEmpty()?null:ref.item,fail));
                 if(fail.isEmpty())valid++;
             }

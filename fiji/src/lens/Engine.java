@@ -492,7 +492,28 @@ public final class Engine {
         return false;
     }
 
-    private static Roi autoBG(int h,Rectangle a,List<Roi> rois,int n,int gap) {
+    // For a tight, single adaptive strip, use the taller available
+    // same-column region with the specified gap. Prefer the usual top
+    // box if both sides fit. Never rank background patches by brightness.
+    private static Rectangle partialBackground(int h,Rectangle band,List<Roi> rois,int n,int gap){
+        int top=band.y-gap,bottom=band.y+band.height+gap;
+        int up=Math.min(band.height,top),down=Math.min(band.height,h-bottom);
+        for(int k=0;k<n;k++){
+            Rectangle neighbor=rois.get(k).getBounds();
+            if(neighbor.x>=band.x+band.width||neighbor.x+neighbor.width<=band.x)continue;
+            if(neighbor.y<top)up=Math.min(up,top-neighbor.y-neighbor.height);
+            if(neighbor.y+neighbor.height>bottom)down=Math.min(down,neighbor.y-bottom);
+        }
+        int height=Math.max(up,down);
+        if(height<4||height*2<band.height||height*(long)band.width<16)return null;
+        Rectangle b=new Rectangle(band.x,up>=down?top-height:bottom,band.width,height);
+        return overlap(b,rois,n,-1)?null:b;
+    }
+    private static Roi autoBG(int h,Rectangle a,List<Roi> rois,int n,int gap,boolean adaptive) {
+        if(adaptive){
+            Rectangle b=partialBackground(h,a,rois,n,gap);
+            if(b!=null)return new Roi(b);
+        }
         // Choose nearest available box above or below, never rank backgrounds by intensity.
         Rectangle first=null, fallback=null;
         for(int margin:new int[]{gap,0}) for(int direction:new int[]{-1,1}) {
@@ -512,9 +533,9 @@ public final class Engine {
     private static void mirroredCheck(ImageProcessor ip,List<Roi> regions,int count,Rectangle rect,Rectangle bg,
             Stats band,Stats reference,double net,boolean dark,String label,String prefix,
             Map<String,String> fields,List<String> flags){
-        if(bg.x!=rect.x||bg.width!=rect.width||bg.height!=rect.height)return;
-        long opposite=2L*rect.y-bg.y;
-        if(opposite<0||opposite+rect.height>ip.getHeight())return;
+        if(bg.x!=rect.x||bg.width!=rect.width)return;
+        long opposite=2L*rect.y+rect.height-bg.y-bg.height;
+        if(opposite<0||opposite+bg.height>ip.getHeight())return;
         Rectangle other=new Rectangle(bg.x,(int)opposite,bg.width,bg.height);
         if(overlap(other,regions,count,-1))return;
         Stats second=new Stats();int maximum=white(ip);
@@ -547,7 +568,7 @@ public final class Engine {
         if(marks!=null){put(r.summary,"rgbMarkPixels",marks.size());r.warnings.add(marks.warning());}
         put(r.summary,"rows",p.rows); r.summary.put("dark",String.valueOf(p.dark));
         for(int i=0;i<n;i++){
-            Roi bg=rois.size()==2*n?(Roi)rois.get(n+i).clone():autoBG(ip.getHeight(),rois.get(i).getBounds(),rois,n,p.gap);
+            Roi bg=rois.size()==2*n?(Roi)rois.get(n+i).clone():autoBG(ip.getHeight(),rois.get(i).getBounds(),rois,n,p.gap,p.autoBands&&p.rows==1);
             bg.setName("BG-"+bandName(i,p.lanes));
             r.outlines.add(bg);
         }
@@ -588,11 +609,18 @@ public final class Engine {
                 }
                 if(overlap(br,rois,n,-1)) {
                     flags.add(label+" 背景与条带重叠，请移动背景框"); bad=true;
-                } else if(br.x==rect.x && Math.abs(br.y-rect.y)-rect.height<p.gap) {
+                } else if(br.x==rect.x && Math.max(rect.y-br.y-br.height,br.y-rect.y-rect.height)<p.gap) {
                     flags.add(label+" 背景间距小于设定值");
                 }
-                if(!rect.getSize().equals(rois.get(0).getBounds().getSize()))
-                    flags.add(label+" 条带框大小不统一");
+                if(p.rows==1&&br.width==rect.width&&br.height<rect.height&&!bad)
+                    flags.add(label+" 背景框较短（"+br.height+" / "+rect.height+" px），请核对两侧背景和拖尾");
+                if(!rect.getSize().equals(rois.get(0).getBounds().getSize())){
+                    if(p.rows==2)flags.add(label+" 条带框大小不统一");
+                    else {
+                        String note="各带框大小不统一，比较前请核对覆盖范围或统一尺寸";
+                        if(!r.warnings.contains(note))r.warnings.add(note);
+                    }
+                }
                 if(!bad) {
                     net[row]=(p.dark?-1:1)*(a.sum-a.n*b.mean());
                     mirroredCheck(ip,rois,n,rect,br,a,b,net[row],p.dark,label,prefix,m,flags);

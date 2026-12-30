@@ -47,8 +47,20 @@ final class ReviewGate {
                .append(number(m,"learnedMerges")).append(" 次合并，请先核实轮廓。\n");
         if(priority+deferred>0)
             out.append("尚有分合建议 ").append(priority).append(" 处优先，").append(deferred).append(" 处备查，均未应用。\n");
-        if(!batch&&a.wb()&&!a.result.warnings.isEmpty())
+        if(!batch&&a.wb()&&!a.result.warnings.isEmpty()){
             out.append("WB 存在 ").append(a.result.warnings.size()).append(" 项提示，请核对条带与背景，尤其注意空道、饱和与内参。\n");
+            if(!a.gaps.isEmpty())out.append("虚线空框未纳入测量，请按上样表核对道号。\n");
+            if(!a.dividers.isEmpty())out.append("带建议分界的宽框仍按一条计算。\n");
+            int count=BandEdits.count(a),shorter=0,missing=0;
+            if(a.p.rows==1&&a.regions.size()==count*2){
+                for(int i=0;i<count;i++){
+                    if(a.result.rows.get(i).getOrDefault("targetNet","").isEmpty())missing++;
+                    else if(a.regions.get(i+count).getBounds().height<a.regions.get(i).getBounds().height)shorter++;
+                }
+            }
+            if(shorter>0)out.append(shorter).append(" 个背景框较短，请检查是否有拖尾或杂带。\n");
+            if(missing>0)out.append(missing).append(" 条净灰度不可用，导出值留空。\n");
+        }
         if(out.length()>0)out.append("\n导出会保留质控提示，不会应用剩余建议或学习。\n已检查当前结果，继续导出吗？");
         message=out.toString();
     }

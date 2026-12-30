@@ -93,6 +93,7 @@ final class WholeBlot {
         final Settings settings;
         final boolean dark;
         boolean confirmDirection,printed;
+        double slope;
         Rectangle panel;
         final List<Row> rows=new ArrayList<>();
         final List<BlotLead> leads=new ArrayList<>();
@@ -105,7 +106,7 @@ final class WholeBlot {
         }
         Analysis(Analysis a){
             plane=a.plane;settings=a.settings.copy();dark=a.dark;marks=a.marks;
-            printed=a.printed;confirmDirection=a.confirmDirection;
+            printed=a.printed;confirmDirection=a.confirmDirection;slope=a.slope;
             panel=a.panel==null?null:new Rectangle(a.panel);
             rows.addAll(a.snapshot());
         }
@@ -199,7 +200,7 @@ final class WholeBlot {
         Analysis a=new Analysis(plane,s,g.dark);
         BlotLevels levels=BlotLevels.inspect(plane);
         if(levels.step>0)a.alerts.add(levels.alert());
-        a.confirmDirection=g.ambiguous;
+        a.confirmDirection=g.ambiguous;a.slope=g.tilt/(double)g.w;
         a.printed=g.printed;a.panel=g.panel;
         if(g.panel!=null)a.alerts.add(BlotCaption.WARNING);
         if(g.printed)a.alerts.add(BlotAnnotation.WARNING);

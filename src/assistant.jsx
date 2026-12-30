@@ -1,6 +1,6 @@
 import React,{useState,useRef,useEffect} from 'react'
 
-const release="https://github.com/gugewang76-ops/dsh-fijipilot/releases/tag/v0.9.0"
+const release="https://github.com/gugewang76-ops/dsh-fijipilot/releases/latest"
 export function Assistant({rpc,compact}){
   const [note,say]=useState(''),[busy,setBusy]=useState(false)
   const active=useRef(null)
@@ -49,10 +49,10 @@ export function Assistant({rpc,compact}){
       <div><strong>{__PILOT_BUILD_LABEL__}</strong><small>随插件提供 · 无需 Python 或显卡</small></div>
       <div className="il-controls">
         <button type="button" disabled={busy} onClick={save} className="il-primary">{busy?'正在校验…':'下载配套 JAR'}</button>
-        <a rel="noreferrer noopener" href={release} target="_blank">稳定版发布页 ↗</a>
+        <a rel="noreferrer noopener" href={release} target="_blank">公开发布页 ↗</a>
       </div>
     </div>
-    <p>将 <code>FijiPilot_Assistant.jar</code> 放入 Fiji 的 <code>plugins</code> 文件夹，避免多个版本并存。重启 Fiji 后按下方提示连接。</p>
+    <p>将 <code>FijiPilot_Assistant.jar</code> 放入 Fiji 的 <code>plugins</code> 文件夹，避免多个版本并存。重启 Fiji 后点「连接 DSH」。</p>
     <small>科研辅助工具。组织模型仅限非商业研究，需在 Fiji 主动选择。建议和定量须核对原图。</small>
     {note&&<p className="il-status" role="status">{note}</p>}
   </div>

@@ -355,10 +355,30 @@ test('full host request, latest state, sanitized tools, redirects and cancellati
     delete extra.wbPlaceholder
   }
   assert.ok(!('pairAvailable' in wb||'pairChannel' in wb.summary||'countAvailable' in wb||'cellMethod' in wb||'cellInstances' in wb))
+  {
+    // Local-only preview. The model never receives these per-band integrals.
+    const prior=n
+    extra={version:'0.9.2',simpleView:true,params:{mode:'WB',lanes:3,rows:1},wbNet:['612.3','','-1.7E-4']}
+    const visible=await call({action:'status'})
+    assert.equal(visible.simpleView,true)
+    assert.deepEqual(visible.wbNet,extra.wbNet)
+    const model=JSON.parse(await tool.execute({action:'status'}))
+    assert.ok(!('wbNet' in model||'simpleView' in model||JSON.stringify(model).includes('612.3')))
+    for(const v of [['1'],['1','2','NaN'],['1','2','private'],['1','2',{}],['1','2','1e800']]){
+      extra.wbNet=v
+      assert.equal((await call({action:'status'})).wbNet,undefined)
+    }
+    extra.wbNet=['1','2','3']
+    extra.wbPlaceholder=true
+    assert.equal((await call({action:'status'})).wbNet,undefined)
+    extra.wbPlaceholder=false;extra.params.rows=2
+    assert.equal((await call({action:'status'})).wbNet,undefined)
+    assert.equal(n-prior,9)
+  }
   redirect=true
   assert.equal((await call({action:'status'})).ok,false)
   await assert.rejects(call({action:'status'},AbortSignal.abort()))
-  assert.equal(n,21+pairedCodes.length*scales.length*2+nuclearCodes.length*3*2+2*3+2*5+2+2+6+13+14+1+4+(2+2*3+1)) // includes four checks on local vs. tool marker names and queue totals
+  assert.equal(n,9+21+pairedCodes.length*scales.length*2+nuclearCodes.length*3*2+2*3+2*5+2+2+6+13+14+1+4+(2+2*3+1)) // includes four checks on local vs. tool marker names and queue totals
 })
 test('0.3 supports only versioned local candidate requests and opening tabs',()=>{
   for(const v of ['0.3.0','0.10.1','1.0.0'])assert.equal(supports(v,3),true)

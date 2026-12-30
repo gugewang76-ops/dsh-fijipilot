@@ -16,6 +16,7 @@ import javax.swing.event.*;
 
 public final class Desk extends Controls implements CommandListener,RoiListener {
     private static Desk current;
+    BlueHome home;
     final PersonalLibrary library=new PersonalLibrary();
     final Bridge bridge=new Bridge(this);
     final Batch batch=new Batch(this);
@@ -62,6 +63,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         quick.addActionListener(e->action("quick"));
         tick.addActionListener(e->advice.pulse());
         tabs.addChangeListener(e->{
+            if(home!=null&&home.simple&&tabs.getSelectedIndex()>0)home.advanced(-1);
             if(tabs.getSelectedIndex()==3)lessonStatus();
             tabs.setMaximumSize(new java.awt.Dimension(2000,tabs.getSelectedComponent()==inspector.page?662:570));
             if(a!=null&&!sync&&!batch.busy&&work!=null&&nativeLevels().equals(lastNative))draw();
@@ -87,6 +89,8 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         setLocation(Math.max(0,GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().width-getWidth()-30),8);
         buttons.get("next").setEnabled(false);buttons.get("fileNext").setEnabled(false);
         phase.setText("先选 IF 或 WB，再绑定图像");showMode(false);
+        home=new BlueHome(this);
+        tick.addActionListener(e->home.nativeEdit.pulse());
     }
     void shutdown(){
         tick.stop();batch.stop();bridge.stop();Executer.removeCommandListener(this);Roi.removeRoiListener(this);closeWork();dispose();
@@ -96,7 +100,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
     void acknowledged(){
         if(LINK_WAIT.equals(phase.getText()))say("已收到本机 DSH 请求 · 可在 Fiji 继续操作");
     }
-    void say(String s){phase.setText(s);phase.setToolTipText(s);}
+    void say(String s){phase.setText(s);phase.setToolTipText(s);if(home!=null&&home.simple)home.message(s);}
     void fail(Throwable t){say("提示 · "+message(t));if(tabs.getSelectedIndex()==2)advice.append("提示 · "+message(t));else if(tabs.getSelectedComponent()==personal.page)personal.help.setText(message(t));else if(boundary.visible())boundary.status.setText(message(t));else if(tabs.getSelectedComponent()==inspector.page)inspector.guide.setText(message(t));else report.setText(message(t));}
     boolean yes(String question){return JOptionPane.showConfirmDialog(this,question,"FijiPilot",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION;}
     static String meanText(double value,int decimals,boolean floating){
@@ -110,6 +114,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         return r.getType()+":"+r.getBounds()+":"+Arrays.hashCode(ij.io.RoiEncoder.saveAsByteArray(r));
     }
     void closeWork(){
+        if(home!=null)home.release();
         if(work!=null&&work.getWindow()!=null){work.changes=false;work.close();}work=null;
     }
     void bind(ImagePlus im,Params p){
@@ -155,6 +160,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
                 SwingUtilities.invokeLater(()->{if(work==source&&!batch.busy)pickAt(x,y);});
             }
         });
+        if(home!=null)home.hideWork();
         if(recording)a.events.add("继续记录本图");tabs.setSelectedIndex(0);refresh();
         if(a.advisory!=null)boundary.restore(a);
     }
@@ -222,7 +228,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
             report.setText(msg);report.setCaretPosition(0);log.setText(String.join("\n",a.events));log.setCaretPosition(log.getText().length());
             say(a.result.warnings.isEmpty()?"预览已更新 · 原图未修改":"请复核 "+a.result.warnings.size()+" 项，见测量摘要");
         }finally{sync=false;}
-        draw();flow.watch();
+        draw();flow.watch();if(home!=null)home.sync();
     }
     static String shortn(Map<String,String> m,String k){
         try{return String.format(Locale.ROOT,"%.3f",Double.parseDouble(m.get(k)));}catch(Exception e){return "—";}
@@ -329,7 +335,8 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
             if(r!=null){editing=-1;selectedBefore="";work.deleteRoi();}
             return;
         }
-        if(wb&&geometry&&!a.locked.isEmpty()&&!yes("改变框尺寸或泳道数会重建选框并解除本图手工锁定，继续吗？"))
+        if(wb&&geometry)p.autoBands=false;
+        if(wb&&geometry&&a.protectedRegions()&&!yes("改变框尺寸或泳道数会重建选框并解除本图手工锁定，继续吗？"))
             throw new IllegalStateException("已取消重建，原框保留");
         p.validate();a.saveUndo();
         try{
@@ -491,7 +498,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
             }
             if(recording&&!batch.active&&Arrays.asList("bind","open","channel","import","demo","tissue").contains(id)&&a!=null&&work!=null&&work.getWindow()!=null)collectBeforeSwitch();
             if(!batch.active&&Arrays.asList("bind","open","channel","import","demo","tissue").contains(id)&&a!=null&&
-                (a.survey!=null&&a.survey.started()||!recording&&(!a.locked.isEmpty()||a.hasFeedback()||work!=null&&work.getRoi()!=null))&&
+                (a.survey!=null&&a.survey.started()||!recording&&(a.protectedRegions()||a.hasFeedback()||work!=null&&work.getRoi()!=null))&&
                 !yes("当前手动选区、逐块查漏进度与核定的对象不会转移到新任务。已导出结果不会改变，继续切换吗？"))return;
             if(batch.active){
                 if(id.equals("stop")){batch.stop();return;}
@@ -552,14 +559,15 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
                 ImagePlus im=WindowManager.getCurrentImage();
                 if(im==work&&a!=null)im=a.src;
                 if(im==null)throw new IllegalArgumentException("请在 Fiji 打开原图");
-                Params p=fresh(wb);p.channel=im.getC();if(wb)configureWb(p);
-                bind(im,p);break;
+                Params p=fresh(wb);p.channel=im.getC();
+                if(home.simple)bindFreshPreview(im,p);else{if(wb)configureWb(p);bind(im,p);}break;
             }
             case "open":{
                 Path file=choose("选择分析图像",false,false,null);if(file==null)return;
                 ImagePlus im=IJ.openImage(file.toString());
                 if(im==null)throw new IOException("请改用 Fiji 导入原图后绑定");
-                im.show();Params p=fresh(wb);if(wb)configureWb(p);bind(im,p);break;
+                im.show();Params p=fresh(wb);p.channel=im.getC();
+                if(home.simple)bindFreshPreview(im,p);else{if(wb)configureWb(p);bind(im,p);}break;
             }
             case "channel":{
                 ready();Params p=a.p.copy();p.channel=integer(channel);p.expectedBits=0;
@@ -573,7 +581,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
                 if(bridge.running())bridge.stop();else bridge.start();
                 buttons.get(id).setText(bridge.running()?"断开 DSH":"启用 DSH 连接");
                 live.setText(bridge.running()?"本机已启用":"未连接");
-                say(bridge.running()?LINK_WAIT:"已断开本机连接");break;
+                if(home!=null)home.updateTools();say(bridge.running()?LINK_WAIT:"已断开本机连接");break;
             case "back":tabs.setSelectedIndex(0);break;
             case "plan":if(a!=null)capture("capture");tabs.setSelectedIndex(1);break;
             case "record":toggleRecord(true);break;
@@ -670,37 +678,11 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
     static void checkMode(String m){
         if(!"WB".equals(m)&&!"IF".equals(m))throw new IllegalArgumentException("仅支持 IF 或 WB");
     }
-    /** Only the first DSH bind has no size controls. Never resize a user's
-     * manually configured layout, a replay or a saved WB template. */
     void bindFreshPreview(ImagePlus im,Params p){
-        if(im==null||im==work||!p.mode.equals("WB")||
-            (long)p.lanes*p.boxW<=im.getWidth()&&(long)p.rows*p.boxH<=im.getHeight()){
-            bind(im,p);return;
-        }
-        if(im.getWidth()<2||im.getHeight()<4)
-            throw new IllegalArgumentException("图像过小，无法容纳完整条带与背景。请选择原始 WB 图");
-        int z=im.getZ(),t=im.getT();
-        Params q;String warning;List<String> notes=new ArrayList<>();
-        ImagePlus plane=Engine.plane(im,p.channel);
-        try{
-            q=Suggest.wb(plane,p.copy(),notes);
-            warning="图像小于默认布局。已按图像估计，须核对排数、泳道、方向和框位，特别是内参。";
-        }catch(IllegalArgumentException unsupported){
-            q=p.copy();q.rows=q.lanes=1;
-            q.boxW=Math.max(2,Math.min(q.boxW,im.getWidth()/2));
-            q.boxH=Math.max(2,Math.min(q.boxH,im.getHeight()/4));
-            q.gap=Math.min(q.gap,Math.max(0,(im.getHeight()-q.boxH*2)/3));
-            notes.clear();
-            warning=Analysis.WB_PLACEHOLDER;
-        }
-        q.autoBands=false;
-        Analysis next=new Analysis(im,q,null);
-        if(im.getZ()!=z||im.getT()!=t||!BlotColor.sameSource(plane,next.gray))
-            throw new IllegalStateException("绑定时原图或平面已改变，请重新选择");
-        notes.add(0,warning);next.recognitionWarnings.addAll(notes);
-        if(next.wbPlaceholder())next.compute();else next.result.warnings.addAll(0,notes);
-        next.events.addAll(notes);next.needsReview=true;
-        view(next);say(warning);
+        if(im==null||im==work||!"WB".equals(p.mode)){bind(im,p);return;}
+        Analysis next=new Analysis(im,p,null,true);
+        view(next);
+        if(next.wbPlaceholder())say(Analysis.WB_PLACEHOLDER);
     }
     boolean localAI;
     String remote(Map<String,String> f)throws Exception{
@@ -713,6 +695,8 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         if(f!=null){
             String action=f.get("action");
             if(action==null)throw new IllegalArgumentException("缺少操作");
+            if(home!=null&&home.pending()&&!action.equals("focus"))
+                throw new IllegalStateException("请先在 Fiji 结束当前拖动");
             if(!action.equals("focus")&&KeyboardFocusManager.getCurrentKeyboardFocusManager().getActiveWindow() instanceof javax.swing.JDialog)
                 throw new IllegalStateException("Fiji 正在确认设置，请稍后刷新");
             if(!action.equals("focus")&&(boundary.busy||personal.busy||vision.busy||flow.busy||inspector.busy))throw new IllegalStateException("Fiji 正在计算，请稍后刷新");
@@ -727,7 +711,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
                 throw new IllegalStateException("有个人模型预览或分合记录，请在 Fiji 操作，避免丢失本图修正");
             if(a!=null&&a.survey!=null&&a.survey.started()&&!Arrays.asList("focus","showPair","showFlow","showPersonal","showBoundaries","showCountReview","showVision","record").contains(action))
                 throw new IllegalStateException("本图有逐块查漏进度或已核定对象，请在 Fiji 核对并操作");
-            if((action.equals("demo")||action.equals("bind"))&&a!=null&&!a.locked.isEmpty())
+            if((action.equals("demo")||action.equals("bind"))&&a!=null&&a.protectedRegions())
                 throw new IllegalStateException("此图有手工选区，请先在 Fiji 保存后从本地切换");
             if(!action.equals("focus")&&batch.active&&!localAI)throw new IllegalStateException("批量任务中，请在 Fiji 操作");
             if(!action.equals("focus")&&!action.equals("capture")&&dirty())throw new IllegalStateException("Fiji 有尚未采纳的调整，请先在本机采纳");
@@ -745,6 +729,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
                 case "showMembrane":
                     ready();
                     if(!a.wb()||vision.draft!=null)throw new IllegalStateException("请先绑定 WB 图并完成当前候选复核");
+                    home.nativeEdit.stop();
                     WholeBlotPanel.open(this);break;
                 case "showBoundaries":ready();if(a.wb())throw new IllegalStateException("分合建议请先绑定 IF");tabs.setSelectedComponent(boundary.page);boundary.update();setVisible(true);setState(NORMAL);toFront();break;
                 case "showPersonal":tabs.setSelectedComponent(personal.page);personal.reload();setVisible(true);setState(NORMAL);toFront();break;
@@ -784,13 +769,14 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
                     p.validate();
                     if(p.channel!=a.p.channel){
                         if(!p.pair.isEmpty())throw new IllegalStateException("已启用双通道，请在 Fiji 重新绑定");
-                        if(!a.locked.isEmpty())throw new IllegalStateException("已手动修改选框，请在 Fiji 切换通道");
+                        if(a.protectedRegions())throw new IllegalStateException("已手动修改选框，请在 Fiji 切换通道");
                         p.expectedBits=0;bind(a.src,p);break;
                     }
                     boolean direction=p.dark!=a.p.dark;
                     boolean reviewChange=p.threshold.equals("review")&&!a.p.threshold.equals("review");
                     boolean geom=p.lanes!=a.p.lanes||p.rows!=a.p.rows||p.boxW!=a.p.boxW||p.boxH!=a.p.boxH;
-                    if(geom&&!a.locked.isEmpty())throw new IllegalStateException("修改框尺寸会重建手工框，请在 Fiji 确认");
+                    if(geom)p.autoBands=false;
+                    if(geom&&a.protectedRegions())throw new IllegalStateException("修改框尺寸会重建手工框，请在 Fiji 确认");
                     a.saveUndo();
                     try{
                         assign(a.p,p);
@@ -811,6 +797,13 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         out.put("countAvailable",a!=null&&!a.wb()&&a.result!=null&&a.result.instances!=null);
         out.put("blotOpen",blotWindow!=null&&blotWindow.isDisplayable());
         if(a!=null&&a.wbPlaceholder())out.put("wbPlaceholder",true);
+        if(a!=null&&a.wb()&&!a.wbPlaceholder()&&a.p.rows==1&&a.result.rows.size()==a.p.lanes){
+            // Numeric values for the local DSH strip only. No images, coordinates or ROI labels.
+            List<String> net=new ArrayList<>();
+            for(Map<String,String> row:a.result.rows)net.add(row.getOrDefault("targetNet",""));
+            out.put("wbNet",net);
+        }
+        out.put("simpleView",home!=null&&home.simple);
         if(peaks!=null&&peaks.isShowing()){
             Map<String,Object> progress=new LinkedHashMap<>();
             int skip=0,excluded=0;
@@ -872,7 +865,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
         out.put("revision",revision);out.put("recording",recording);String statusLine=batch.active?progress.getText():phase.getText();
         if(!library.name().isEmpty()&&statusLine.contains(library.name()))statusLine="已选择本地实验，请在 Fiji 核对";
         out.put("phase",statusLine);
-        out.put("roiCount",a==null?0:a.regions.size());out.put("summary",a==null?Collections.emptyMap():CellAudit.report(a.result.summary));
+        out.put("roiCount",a==null||a.wbPlaceholder()?0:a.regions.size());out.put("summary",a==null?Collections.emptyMap():CellAudit.report(a.result.summary));
         out.put("warnings",a==null?Collections.emptyList():a.result.warnings);
         Map<String,Object> params=new LinkedHashMap<>();Params p=a==null?new Params():a.p;
         for(java.lang.reflect.Field field:Params.class.getFields())params.put(field.getName(),field.get(p));
@@ -956,7 +949,7 @@ public final class Desk extends Controls implements CommandListener,RoiListener 
     void estimate(boolean remote){
         noEdits();
         if(!a.wb())throw new IllegalArgumentException("请选 WB");
-        if(!a.locked.isEmpty()&&(remote||!yes("重新估计会重建所有框，包括手动修改。是否继续？")))
+        if(a.protectedRegions()&&(remote||!yes("重新估计会重建所有框，包括手动修改。是否继续？")))
             throw new IllegalStateException("已保护人工调整。可用「重找未锁定框」。");
         a.saveUndo();
         try{

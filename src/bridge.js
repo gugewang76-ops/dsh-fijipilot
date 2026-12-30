@@ -57,6 +57,13 @@ function clean(obj,token){
   }
   if(supports(out.version,9)){
     if(typeof obj.blotOpen==='boolean')out.blotOpen=obj.blotOpen
+    if(typeof obj.simpleView==='boolean')out.simpleView=obj.simpleView
+    // A regular single-row preview has one local numeric value per lane.
+    // Blank measurements must stay blank and are never charted as zero.
+    if(out.params.mode==='WB'&&out.params.rows===1&&obj.wbPlaceholder!==true&&obj.peakReview!==true&&
+       Number.isInteger(out.params.lanes)&&out.params.lanes>=1&&out.params.lanes<=128&&
+       Array.isArray(obj.wbNet)&&obj.wbNet.length===out.params.lanes&&obj.wbNet.every(v=>typeof v==='string'&&
+       (v===''||v.length<=40&&/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(v)&&Number.isFinite(+v))))out.wbNet=obj.wbNet
     if(out.params.mode==='WB'&&obj.wbPlaceholder===true){out.wbPlaceholder=true;out.summary={}}
     if(out.blotOpen===true&&obj.peakReview===true){
       // This modal can belong to a different WB source. Do not attribute

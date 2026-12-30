@@ -94,7 +94,7 @@ final class Analysis {
         src=a.src;gray=a.gray;sourceName=a.sourceName;z=a.z;t=a.t;sourceId=a.sourceId;p=a.p.copy();
         regions.addAll(cloneAll(a.regions));events.addAll(a.events);locked.addAll(a.locked);rowMoved.addAll(a.rowMoved);
         second=a.second;attach(a.cellPlan,a.cellOutput,a.instanceModel,a.editExperiment);
-        cellEdits.addAll(a.cellEdits);kept.addAll(a.kept);reviewInfo=a.reviewInfo;instanceEdits.addAll(a.instanceEdits);vision=a.vision;visionScoped=a.visionScoped;recognitionWarnings.addAll(a.recognitionWarnings);
+        cellEdits.addAll(a.cellEdits);kept.addAll(a.kept);reviewInfo=a.reviewInfo;instanceEdits.addAll(a.instanceEdits);vision=a.vision;visionScoped=a.visionScoped;recognitionWarnings.addAll(a.recognitionWarnings);gaps.addAll(BandGaps.copy(a.gaps));manualBands=a.manualBands;
         program=a.program;position=a.position;hold=a.hold;stages.addAll(a.stages);needsReview=a.needsReview;compute();
         FieldSurvey.restore(this,FieldSurvey.save(a));
     }
@@ -109,17 +109,18 @@ final class Analysis {
         }
         compute();
     }
-    static final String WB_PLACEHOLDER="图像小于默认布局且无法稳定估计。当前单框仅占位。请手动设置泳道与框，或打开整膜扫描。";
+    static final String WB_PLACEHOLDER="没有可靠的横带，请拖框手动画带，或框选一排重试。";
     boolean wbPlaceholder(){return wb()&&recognitionWarnings.contains(WB_PLACEHOLDER);}
     final List<String> recognitionWarnings=new ArrayList<>();
+    final List<Rectangle> gaps=new ArrayList<>();
+    final Map<Integer,int[]> dividers=new LinkedHashMap<>();
+    boolean manualBands;
+    boolean protectedRegions(){return !locked.isEmpty()||wb()&&manualBands;}
     final Map<String,String> comparisons=new LinkedHashMap<>();
     void estimate(){
-        recognitionWarnings.clear();
-        Params q=Suggest.wb(gray,p,recognitionWarnings);
-        p.lanes=q.lanes;p.boxW=q.boxW;p.boxH=q.boxH;p.rows=q.rows;p.dark=q.dark;
-        p.validate();regions.clear();regions.addAll(Engine.bands(gray,p));
-        events.add("WB 自动估计 "+p.lanes+" 泳道，"+p.rows+" 排，"+p.boxW+" × "+p.boxH);
-        needsReview=true;
+        HorizontalBands.Plan line=HorizontalBands.find(gray,null,0);
+        if(line==null)throw new IllegalArgumentException("未定位到可靠的横带，请保留原图并手动画框，或选择固定布局");
+        line.apply(this);
     }
     void propose(){
         ImagePlus structure=gray;
@@ -143,13 +144,17 @@ final class Analysis {
         final List<CellCheck.Edit> objects;final List<InstanceChange> edits;final ReviewNotes review;
         final CellPlan cells;final SeedCells.Output pixels;final ShapeModel model;final String experiment;
         final PairPlan.Plane second;
+        final List<Rectangle> gaps;final boolean manualBands;
         Snapshot(Analysis a){this(a,true);}
-        Snapshot(Analysis a,boolean keepPixels){second=keepPixels?a.second:null;objects=new ArrayList<>(a.cellEdits);cells=a.cellPlan;pixels=keepPixels?a.cellOutput:null;model=a.instanceModel;experiment=a.editExperiment;kept=new ArrayList<>(a.kept);edits=new ArrayList<>(a.instanceEdits);review=a.reviewInfo;vision=a.vision;scoped=a.visionScoped;suggestions=new ArrayList<>(a.recognitionWarnings);p=a.p.copy();regions=cloneAll(a.regions);locked=new HashSet<>(a.locked);rowMoved=new HashSet<>(a.rowMoved);}
+        Snapshot(Analysis a,boolean keepPixels){second=keepPixels?a.second:null;objects=new ArrayList<>(a.cellEdits);cells=a.cellPlan;pixels=keepPixels?a.cellOutput:null;model=a.instanceModel;experiment=a.editExperiment;kept=new ArrayList<>(a.kept);edits=new ArrayList<>(a.instanceEdits);review=a.reviewInfo;vision=a.vision;scoped=a.visionScoped;suggestions=new ArrayList<>(a.recognitionWarnings);gaps=BandGaps.copy(a.gaps);manualBands=a.manualBands;p=a.p.copy();regions=cloneAll(a.regions);locked=new HashSet<>(a.locked);rowMoved=new HashSet<>(a.rowMoved);}
     }
     static List<Roi> cloneAll(List<Roi> values){
         List<Roi> c=new ArrayList<>();for(Roi roi:values)c.add((Roi)roi.clone()); return c;
     }
-    Analysis(ImagePlus src,Params recipe,List<Roi> fixed){
+    Analysis(ImagePlus src,Params recipe,List<Roi> fixed){this(src,recipe,fixed,false);}
+    // Initial interactive WB preview. Explicit fixed-size templates retain
+    // their original behavior, even when the user supplied an unusual size.
+    Analysis(ImagePlus src,Params recipe,List<Roi> fixed,boolean interactive){
         this.src=Objects.requireNonNull(src,"请选择图片");sourceName=src.getTitle();
         this.p=recipe.copy(); p.validate();sourceId=src.getID();z=src.getZ();t=src.getT();
         gray=Engine.plane(src,p.channel);
@@ -160,7 +165,24 @@ final class Analysis {
         ExactPlanes.mention(this);
         if(src.getNSlices()>1||src.getNFrames()>1)events.add("仅测当前 Z/T 平面");
         if(wb()){
-            if(p.autoBands)estimate();else regions.addAll(Engine.bands(gray,p));
+            if(interactive){
+                int w=gray.getWidth(),h=gray.getHeight();
+                if(w<2||h<4)throw new IllegalArgumentException("图太小，无法容纳条带和背景");
+                boolean small=(long)p.lanes*p.boxW>w||(long)p.rows*p.boxH>h;
+                HorizontalBands.Plan plan=HorizontalBands.find(gray,null,0);
+                if(plan==null){
+                    p.autoBands=false;p.lanes=p.rows=1;
+                    p.boxW=Math.max(2,Math.min(p.boxW,w/2));p.boxH=Math.max(2,Math.min(p.boxH,h/4));
+                    p.gap=Math.min(p.gap,Math.max(0,(h-p.boxH*2)/3));
+                    Roi seed=new Roi((w-p.boxW)/2,(h-p.boxH)/2,p.boxW,p.boxH);seed.setName("T1");
+                    regions.add(seed);
+                    if(small)recognitionWarnings.add("图像小于默认布局，未使用预设泳道和尺寸");
+                    recognitionWarnings.add(WB_PLACEHOLDER);needsReview=true;
+                }else{
+                    plan.apply(this);p.autoBands=!small;
+                    if(small)recognitionWarnings.add(0,"图像小于默认布局。已按图像估计，请核对框位。");
+                }
+            }else if(p.autoBands)estimate();else regions.addAll(Engine.bands(gray,p));
         }
         else {
             if(p.region.equals("fixed")&&(fixed==null||fixed.isEmpty()))throw new IllegalArgumentException("没有可复用的选区，请重新绘制");
@@ -200,7 +222,7 @@ final class Analysis {
         try{for(java.lang.reflect.Field f:Params.class.getFields())f.set(p,f.get(s.p));}
         catch(Exception e){throw new IllegalStateException(e);}
         second=s.second;attach(s.cells,s.pixels,s.model,s.experiment);
-        cellEdits.clear();cellEdits.addAll(s.objects);kept.clear();kept.addAll(s.kept);reviewInfo=s.review;instanceEdits.clear();instanceEdits.addAll(s.edits);vision=s.vision;visionScoped=s.scoped;regions.clear();regions.addAll(s.regions);locked.clear();locked.addAll(s.locked);rowMoved.clear();rowMoved.addAll(s.rowMoved);recognitionWarnings.clear();recognitionWarnings.addAll(s.suggestions);
+        cellEdits.clear();cellEdits.addAll(s.objects);kept.clear();kept.addAll(s.kept);reviewInfo=s.review;instanceEdits.clear();instanceEdits.addAll(s.edits);vision=s.vision;visionScoped=s.scoped;regions.clear();regions.addAll(s.regions);locked.clear();locked.addAll(s.locked);rowMoved.clear();rowMoved.addAll(s.rowMoved);recognitionWarnings.clear();recognitionWarnings.addAll(s.suggestions);gaps.clear();gaps.addAll(BandGaps.copy(s.gaps));manualBands=s.manualBands;
         events.add("撤销编辑");compute();
     }
     void capture(int index,Roi roi){
@@ -208,8 +230,10 @@ final class Analysis {
         if(wb()){
             if(index<0||index>=regions.size())throw new IllegalArgumentException("请选择条带编号");
             if(item.getType()!=Roi.RECTANGLE)throw new IllegalArgumentException("WB 请使用矩形框");
-            if(item.getBounds().width!=p.boxW||item.getBounds().height!=p.boxH)
-                throw new IllegalArgumentException("请保持等大框。需要改尺寸时用「照此框统一」");
+            if(item.getBounds().width<2||item.getBounds().height<2)throw new IllegalArgumentException("选框至少为 2 × 2 像素");
+            if(!p.autoBands&&!regions.get(index).getBounds().getSize().equals(item.getBounds().getSize())&&
+                (item.getBounds().width!=p.boxW||item.getBounds().height!=p.boxH))
+                throw new IllegalArgumentException("等大模板请保留尺寸，或回到简洁页直接调框");
             item.setName(regions.get(index).getName());
             if(index<p.rows*p.lanes)recognitionWarnings.remove(WB_PLACEHOLDER);
         }else if(index==1){
@@ -224,8 +248,17 @@ final class Analysis {
     }
     void detect(){
         int n=p.lanes*p.rows;
-        List<Roi> next=Engine.bands(gray,p);
-        if(regions.isEmpty())recognitionWarnings.remove(WB_PLACEHOLDER);
+        List<Roi> next;
+        if(p.autoBands){
+            HorizontalBands.Plan fit=HorizontalBands.find(gray,null,p.dark?-1:1);
+            if(fit==null||fit.lanes()!=p.lanes||fit.boxes.size()!=n)
+                throw new IllegalArgumentException("新识别结果和现有道数不一致，已保留原框。请框一排重试。");
+            next=new ArrayList<>();
+            for(int k=0;k<n;k++){
+                Roi r=new Roi(fit.boxes.get(k));r.setName(HorizontalBands.name(k,p.lanes));next.add(r);
+            }
+        }else next=Engine.bands(gray,p);
+        if(regions.isEmpty()){recognitionWarnings.clear();gaps.clear();}
         for(int i:locked)if(i<n&&i<regions.size()&&i<next.size())next.set(i,regions.get(i));
         List<Roi> old=new ArrayList<>(regions);regions.clear();regions.addAll(next);
         if(old.size()==2*n){
@@ -264,6 +297,7 @@ final class Analysis {
         if(wb()){
             int n=p.lanes*p.rows;
             if(regions.size()==n&&result.outlines.size()==n)regions.addAll(cloneAll(result.outlines));
+            BandGaps.reconcile(this);BandDividers.update(this);
             if(wbPlaceholder()){result.rows.clear();result.summary.clear();return;}
             if(p.rows==2){
                 StringJoiner ratios=new StringJoiner(" / ");
@@ -301,6 +335,7 @@ final class Analysis {
     }
     Overlay overlay(){
         Overlay o=new Overlay();
+        if(wbPlaceholder())return o;
         if(!wb())for(Roi r:result.outlines){Roi c=(Roi)r.clone();c.setStrokeColor(new Color(59,222,208));o.add(c);}
         for(int i=0;i<regions.size();i++){
             Roi c=(Roi)regions.get(i).clone();boolean bg=wb()?i>=p.lanes*p.rows:i==1;

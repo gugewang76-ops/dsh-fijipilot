@@ -40,7 +40,16 @@ public final class SmallBlotDesktopTest{
             need(!seed.wbPlaceholder()&&seed.result.rows.size()==2);
             seed.undo();need(seed.wbPlaceholder());im.close();
             ImagePlus normal=plane(318,81,true,true);normal.show();
-            desk.bindFreshPreview(normal,desk.fresh(true));need(desk.a.p.rows==2&&desk.a.p.lanes==6&&desk.a.p.boxW==48);
+            // A larger white margin must not turn four bands into the old six-pair default.
+            desk.bindFreshPreview(normal,desk.fresh(true));
+            need(desk.a.p.rows==1&&desk.a.p.lanes==4&&desk.a.p.dark&&desk.a.result.rows.size()==4);
+            for(int k=0;k<4;k++){
+                java.awt.Rectangle r=desk.a.regions.get(k).getBounds();
+                need(r.contains(30+54*k,43)&&r.width<45&&r.width>r.height);
+                need(Double.parseDouble(desk.a.result.rows.get(k).get("targetNet"))>0);
+            }
+            // A deliberately specified fixed template is not reinterpreted as a new interactive preview.
+            desk.bind(normal,desk.fresh(true));need(desk.a.p.rows==2&&desk.a.p.lanes==6&&desk.a.p.boxW==48);
             normal.close();desk.shutdown();
         }catch(Exception e){throw new AssertionError(e);}
     }

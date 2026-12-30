@@ -125,7 +125,7 @@ public final class WholeBlotPanel extends JFrame {
     String sourceName;
     int z,t;
     boolean busy,sync;
-    final Color teal=new Color(0,117,106);
+    final Color teal=Blue.ACCENT;
     public static void open(Desk d) {
         if(!SwingUtilities.isEventDispatchThread()){SwingUtilities.invokeLater(()->open(d));return;}
         if(d!=null&&d.blotWindow!=null&&d.blotWindow.isDisplayable()){
@@ -409,12 +409,12 @@ public final class WholeBlotPanel extends JFrame {
         singleBox=strip(button("nextBox","下个青框"),button("useBox","采纳此框"),button("keepBox","保留原框"),button("tuneBox","微调青框"),"仅本图 · 可撤销");
         body.add(singleBox);singleBox.setVisible(false);
         feedback.setLineWrap(true);feedback.setWrapStyleWord(true);feedback.setEditable(false);
-        feedback.setBackground(new Color(235,244,242));feedback.setMargin(new Insets(5,7,5,7));
+        feedback.setBackground(Blue.CLOUD);feedback.setMargin(new Insets(5,7,5,7));
         feedback.setText("候选不自动配对或计算蛋白比值。修改会影响相邻条带背景，需重新勾选各行。");
         body.add(new JScrollPane(feedback));
         body.add(strip(button("undo","撤销修改"),button("view","显示工作图"),button("shift","框位检查"),button("export","导出勾选行"),"CSV · ROI · 图 · 日志"));
         buttons.get("shift").setToolTipText("试移本排上下左右各 2 px，对比常规净积分。不改实际带框。再点定位变化超过 15% 或缺少比较的框。");
-        setContentPane(new JScrollPane(body));
+        setContentPane(new JScrollPane(body));Blue.tint(getContentPane());
         rows.getSelectionModel().addListSelectionListener(e->{if(!sync&&!e.getValueIsAdjusting())renderBands(0);});
         bands.getSelectionModel().addListSelectionListener(e->{if(!sync&&!e.getValueIsAdjusting())highlight();});
         groups.addTableModelListener(e->{

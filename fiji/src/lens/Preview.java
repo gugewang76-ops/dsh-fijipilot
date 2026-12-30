@@ -4,7 +4,7 @@ import ij.IJ;
 import javax.swing.SwingUtilities;
 
 public final class Preview {
-    static final String VERSION="0.9.1";
+    static final String VERSION="0.9.2";
     public static void main(String[] args){
         if(args.length==1&&"--check".equals(args[0])){
             Params p=new Params();

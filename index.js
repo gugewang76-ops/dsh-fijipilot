@@ -18,7 +18,7 @@ const skill={name,provider,source:'bundled',description:meta.split('description:
 function modelStatus(reply){
   if(!reply.ok)return {ok:false,error:'操作未完成。请在本机像析面板查看连接、图像或参数提示，刷新状态后再决定是否操作。'}
   if(reply.peakReview)return {ok:true,revision:reply.revision,blotOpen:true,peakReview:true}
-  const {title,images,phase,warnings,summary,params,version,reviewFirstIncluded,reviewFirstOmitted,...data}=reply
+  const {title,images,phase,warnings,summary,params,version,reviewFirstIncluded,reviewFirstOmitted,wbNet,simpleView,...data}=reply
   const safe={}
   for(const [k,v] of Object.entries(summary)){
     if(summaryKeys.includes(k)||['seedNuclei','seedWeakOnly','seedWithoutCore','learnedSplits','learnedMerges','nucleusChannel','bodyChannel'].includes(k)){

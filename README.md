@@ -1,25 +1,40 @@
-# 像析 · FijiPilot 0.9.1
+# 像析 · FijiPilot 0.9.2
 
 像析让 DeepSeek Harness（DSH）连接同一台电脑上正在运行的 Fiji / ImageJ。用 DSH 选图、发起预览、查看摘要，在 Fiji 直接改 ROI、调阈值、检查原始像素、保存模板和复核整批结果。分割和测量可以离线运行，无需 Python 或显卡。
 
 **供科研辅助，自动结果需要人工核定。** 肺组织 proSPC 弱信号在一组 21 张既有图中只匹配到 **44 / 91**。粘连可能少算，断膜可能多算。WB 的自动候选和单带提示都可能选错峰。请检查未提示区域、保留原图与复核记录。标明非商业的组织模型仅限非商业研究。不可用于临床判断。
 
-[下载 0.9.1 和校验文件](https://github.com/gugewang76-ops/dsh-fijipilot/releases/tag/v0.9.1) · [分步操作](GUIDE.md) · [实测与失败案例](VALIDATION.md) · [数据去向](PRIVACY.md) · [署名与限制](THIRD_PARTY.md)
+[下载 0.9.2 和校验文件](https://github.com/gugewang76-ops/dsh-fijipilot/releases/tag/v0.9.2) · [分步操作](GUIDE.md) · [实测与失败案例](VALIDATION.md) · [数据去向](PRIVACY.md) · [署名与限制](THIRD_PARTY.md)
+
+## 0.9.2 更新
+
+- 浅蓝色简洁页把图片和测量预览放在一起。进阶功能可从「更多工具」进入。
+- WB 自动寻找横向条带。在助手或 Fiji 原图上直接拖动、缩放、补画和撤销。相邻信号可能被合在一起，竖虚线表示待核对的分界。
+- 复测 [14 张公开 WB 裁图](https://doi.org/10.17632/pxgrdgpgg9.1)，自动框中心落入作者测量区的有 156 / 168 个位置，其中 143 个框的交并比达到 0.50。其余 12 个位置只显示间距提示。测量位置不能证明条带阳性，仍需核对上样顺序、饱和和背景。
+
+![Fiji 中的 WB 直接调框与灰度预览，合成图](screenshots/fiji-wb.png)
 
 ## 第一次连接或从旧版升级
 
-1. 通过 DSH 社区插件市场安装或更新像析。也可从上面的发布页下载 `dsh-fijipilot-0.9.1.tgz`，在它所在的目录执行下面的命令。
-2. 在像析面板点「下载配套 JAR」，或从同一发布页取得 `FijiPilot_Assistant.jar`。关闭 Fiji，把原助手备份到插件目录以外，放入新助手到 Fiji 的 `plugins` 目录，只留一个版本。启动 Fiji。首次安装和换版需要重启，后续可复用已打开的进程。已有工作请先保存。
-3. 在 Fiji 点 **Plugins → FijiPilot → FijiPilot Assistant**，打开「助手」，点「启用 DSH 连接」。在 DSH 点「刷新」，核对本地连接与两端版本。建议两端都用 0.9.1。
+1. 在 DSH 社区插件市场搜索 `像析` 或 `FijiPilot`，核对维护者 `gugewang76-ops`，安装或更新到 0.9.2。若市场仍显示旧版，可从上方发布页下载 `dsh-fijipilot-0.9.2.tgz`，在下载目录执行下面的命令。使用命名配置的用户请指定原来的配置。
+2. 在像析面板展开安装说明，点「下载配套 JAR」，或从同一版本的发布页取得 `FijiPilot_Assistant.jar`。关闭 Fiji，把原助手备份到插件目录以外，放入新助手到 Fiji 的 `plugins` 目录，只留一个版本。启动 Fiji。首次安装和换版需要重启，后续可复用已打开的进程。已有工作请先保存。
+3. 在 Fiji 点 **Plugins → FijiPilot → FijiPilot Assistant**，右上角点「连接 DSH」。DSH 面板可自动重连。建议两端都用 0.9.2。
 4. 先用 IF 或 WB 合成示例熟悉控件。分析自己的图时，在 Fiji 打开原始数据，核对通道、位深、层面、时间和标尺。进入专用复核页后可留在 Fiji 完成余下步骤。
 
 ```sh
-dsh plugin add ./dsh-fijipilot-0.9.1.tgz
+dsh plugin add ./dsh-fijipilot-0.9.2.tgz
 ```
 
-宿主声明范围为 `>=0.3.0-rc.4 <0.4.0 || 0.4.0-rc.1`。请在同机、同一系统账户下使用。远端 DSH 无法用本地回环连接个人电脑的 Fiji。也可以只安装助手，独立使用本地分析功能。个人反馈、研究图和 Fiji 程序均不随安装包提供。
+宿主声明范围为 `>=0.3.0-rc.4 <0.4.0 || 0.4.0-rc.1 || 0.4.0-rc.2`。请在同机、同一系统账户下使用。远端 DSH 无法用本地回环连接个人电脑的 Fiji。也可以只安装助手，独立使用本地分析功能。个人反馈、研究图和 Fiji 程序均不随安装包提供。
 
-## 0.9.1 推荐先试的四件事
+## 先看图，再核对
+
+- **WB** 选「WB 条带」→「用 Fiji 当前图」或「打开图片」。核对条带框和净灰度，点柱子选中对应条带。拖框内移动，拖边或角缩放。单排图可在空白处补画，也可删除误检。点「框一排」再框住整排信号，重新识别局部。
+- **原图** 点「Fiji 原图」，可在原来的 ImageJ 窗口调框。按 Esc 结束。底图与原有选区不改写。双排图先核对目标和内参顺序。尺寸不同的框要核对覆盖范围，必要时在图右上角「…」统一尺寸、显示背景框。
+- **IF** 选「IF 荧光」。拖框限定区域，滑动阈值看蓝色覆盖范围，松手按筛选规则重算。选择「更多工具」进入计数复核、手工分合、模板和批量。
+- **DSH** 连接后选图或切换图。预览自动同步，单排 WB 可查看逐带净灰度。导出、个人纠错与记录模板仍在 Fiji 核定。
+
+## 进阶分析
 
 | 目标 | 在 Fiji 中操作 | 实测与边界 |
 |---|---|---|
@@ -43,11 +58,13 @@ dsh plugin add ./dsh-fijipilot-0.9.1.tgz
 | 示范与批量 | 在 Fiji 录制工作流，整理复核点，另存后试跑前 5 张 | 对同批样本使用一致规则，逐图确认不确定结果 |
 
 <details>
-<summary>查看 DSH 实机界面（合成示例）</summary>
+<summary>查看 Fiji 和 DSH 的实机界面（合成示例）</summary>
 
-![IF 参数和测量预览](screenshots/if.png)
+![DSH 单排 WB 逐带净灰度](screenshots/wb.png)
 
-![WB 泳道和内参比值](screenshots/wb.png)
+![Fiji 荧光阈值滑杆与阳性覆盖预览](screenshots/fiji-if.png)
+
+![DSH 颗粒数与荧光强度摘要](screenshots/if.png)
 
 </details>
 
@@ -60,10 +77,10 @@ dsh plugin add ./dsh-fijipilot-0.9.1.tgz
 
 ## English quick start
 
-FijiPilot connects a local DeepSeek Harness workspace to a Fiji process on the same computer. Install the release tarball with the command above. Put `FijiPilot_Assistant.jar` in Fiji's `plugins` directory and restart Fiji once. Choose **Plugins → FijiPilot → FijiPilot Assistant**, open **助手** and select **启用 DSH 连接**. Refresh the FijiPilot workspace. The analysis interface is in Chinese.
+FijiPilot connects a local DeepSeek Harness workspace to a Fiji process on the same computer. Install FijiPilot through the DSH community marketplace or use the release tarball with the command above. Put `FijiPilot_Assistant.jar` in Fiji's `plugins` directory and restart Fiji once. Choose **Plugins → FijiPilot → FijiPilot Assistant**, select **连接 DSH** at the top right. The local DSH panel reconnects automatically. The analysis interface is in Chinese.
 
 The plugin supports interactive Western blot densitometry and immunofluorescence measurements, single-cell review, paired channels and reusable workflows. Inspect proposals against the original acquisition before accepting results. Manual review is required. On 21 previously examined lung fields, 40 of 91 weakly labelled proSPC objects matched with the tissue method and 44 matched with the optional second specialist model. Precision fell from 82.5% to 79.1%. Crowded cells and blot panels can produce both missed and duplicate detections. Research use only. Tissue-specific models are for non-commercial research only. See [validation](VALIDATION.md), [privacy](PRIVACY.md) and [credits](THIRD_PARTY.md). The release contains the compiled client and companion. No research images or personal profiles are bundled.
 
 ## 构建与验证
 
-发布页提供配套插件、助手、示例模板与 SHA-256。开发者可按[构建及测试说明](BUILD.md)复核源码。项目未声明通用开源许可，第三方数据与模型按各自许可使用。
+发行版附配套助手、可选示例模板和 SHA-256 校验文件。开发者可按[构建及测试说明](BUILD.md)复核源码。项目未声明通用开源许可，第三方数据与模型按各自许可使用。

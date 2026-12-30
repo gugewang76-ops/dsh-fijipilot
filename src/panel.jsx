@@ -4,21 +4,107 @@ import css from './style.css'
 import {Assistant} from './assistant.jsx'
 const nuclearRegions=method=>method==='FP-Compact-1'||method==='FP-Section-1'||method==='FP-Mosaic-1'||method==='FP-Scales-1'
 export function Mark({size=20}){
-  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><circle cx="12" cy="12" r="8"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5"/><circle cx="14" cy="10" r=".8"/><circle cx="10" cy="14" r="1.25"/></svg>
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+    <circle cx="10.5" cy="10.5" r="6.6"/><path d="m15.6 15.6 5 5"/><path strokeWidth="3" d="M8.5 10.5h4"/>
+  </svg>
 }
 function AssayIcon({wb}){
-  return <svg className="il-assay" aria-hidden="true" width="96" height="62" viewBox="0 0 96 62">
-    <rect width="96" height="62" rx="10" fill={wb?'#293654':'#0d414a'}/>
-    {wb?<>{[12,32,52,72].map((x,i)=><g key={i}>
-      <rect x={x} y={17+i%2} width="13" height="5" rx="2.4" fill="#ebeeff" opacity={[.55,.8,1,.53][i]}/>
-      <rect x={x-1} y="39" width="15" height="5" rx="2.4" fill="#c2ceff" opacity=".85"/>
-    </g>)}<rect x="48" y="12" width="21" height="15" stroke="#62efc7" fill="none"/></>:
-    <>{[[22,18,11],[35,44,13],[54,18,13],[68,42,10],[85,13,6],[8,43,5]].map(([x,y,r],i)=>
+  return <svg className="il-assay" aria-hidden="true" width="90" height="56" viewBox="0 0 96 62">
+    <rect width="96" height="62" rx="12" fill="#e6f3ff"/>
+    {wb?<>{[10,31,52,73].map((x,i)=><g key={i}>
+      <rect x={x} y={18+i%2} width="14" height="5" rx="2.4" fill="#1665bb" opacity={[.61,.86,.42,.95][i]}/>
+      <rect x={x-1} y="39" width="15" height="5" rx="2.4" fill="#448bce" opacity=".85"/>
+    </g>)}<rect x="48" y="13" width="22" height="15" rx="2" stroke="#1076da" strokeWidth="1.7" fill="none"/></>:
+    <>{[[21,18,10],[35,44,12],[54,18,12],[68,42,10],[82,13,6],[10,43,5]].map(([x,y,r],i)=>
       <g key={i} transform={'translate('+x+' '+y+') rotate('+(i*33)+')'}>
-      <ellipse rx={r*1.13} ry={r*.77} fill="#137977" stroke="#49e4c5" strokeWidth=".9"/>
-      <ellipse rx={r*.48} ry={r*.28} fill="#b0bbff"/><circle cx={r*.65} r="1.4" fill="#fff7bd"/>
+        <ellipse rx={r*1.13} ry={r*.77} fill="#91d7ff" stroke="#4eb5f7" strokeWidth="1.1"/>
+        <ellipse rx={r*.48} ry={r*.32} fill="#176cbd"/><circle cx={r*.65} r="1.65" fill="#fff"/>
       </g>)}</>}
   </svg>
+}
+function LinkArt(){
+  return <svg className="il-linkart" aria-hidden="true" width="224" height="82" viewBox="0 0 224 82">
+    <rect x="12" y="12" width="76" height="59" fill="#e0efff" rx="12"/>
+    <rect x="12" y="8" width="76" height="59" fill="#fff" stroke="#accff1" rx="12"/>
+    <path d="M12 24h76" stroke="#c5def6"/>
+    {[22,30,38].map(x=><circle key={x} cx={x} cy="16" r="2.25" fill="#7fbaed"/>)}
+    {[23,38,53,68].map((x,i)=><rect key={i} x={x} y={43+i%2} width="11" height="5" rx="2.5"
+      fill="#1665bb" opacity={[.61,.84,.3,.96][i]}/>)}
+    <rect x="50" y="37" width="17" height="16" stroke="#1585ea" rx="2" fill="none" strokeWidth="1.5"/>
+    <path d="M89 39h50" stroke="#7cafe6" strokeDasharray="4 4" strokeWidth="2"/>
+    <circle cx="114" cy="39" r="9" fill="#d7ebff" stroke="#fff" strokeWidth="3"/>
+    <path d="M111 39h6m-2-2 2 2-2 2" stroke="#0965bf" fill="none" strokeLinecap="round" strokeLinejoin="round"/>
+    <rect x="140" y="10" width="68" height="60" fill="#d5eaff" rx="14"/>
+    <rect x="140" y="7" width="68" height="60" fill="#1675cf" rx="14"/>
+    <g fill="none" strokeWidth="4" strokeLinecap="round"><circle cx="171" cy="34" r="13" stroke="white"/>
+      <path d="m181 44 8 8" stroke="#fff"/><path d="M167 34h8" stroke="#b1ebff" strokeWidth="6"/></g>
+  </svg>
+}
+function Connect({rpc,retry,busy,error}){
+  return <section className="il-start">
+    <LinkArt/>
+    <h2>连接本机 Fiji</h2>
+    <ol>
+      <li>在 Fiji 依次打开 <b>Plugins → FijiPilot → FijiPilot Assistant</b>。</li>
+      <li>点助手右上角的 <b>连接 DSH</b>，本页会自动连接。</li>
+    </ol>
+    {error&&!error.startsWith('尚未连接')&&<p role="alert" className="il-alert">{error}</p>}
+    <button className="il-primary" type="button" disabled={busy} onClick={retry}>{busy?'正在检查…':'检查连接'}</button>
+    <details className="il-install"><summary>在 Fiji 里找不到助手？</summary><Assistant rpc={rpc}/></details>
+  </section>
+}
+function BandChart({values,ratio}){
+  if(!values?.length)return null
+  const numbers=values.map(v=>v==null||String(v).trim()===''||!Number.isFinite(+v)?null:+v)
+  const peak=Math.max(0,...numbers.map(v=>v??0))
+  const format=v=>v===null?'—':Math.abs(v)>=1e8?Number(v).toExponential(2):
+    v.toLocaleString('zh-CN',{maximumFractionDigits:ratio?4:2})
+  return <div className="il-plot"><div className="il-line">
+    <strong>{ratio?'目标与内参比值':'净灰度'}</strong><small>{ratio?'空值需复核':'背景扣除后 · 未归一化'}</small></div>
+    <div className="il-chart" tabIndex="0" role="group" aria-label={ratio?'各泳道比值':'每条带净灰度'}>
+      {numbers.map((v,i)=><div key={i} className={v===null||v<=0?'il-bar il-checkbar':'il-bar'}
+        title={(ratio?'泳道 ':'T')+(i+1)+'  '+(v===null?'未定义':values[i])}>
+        <span>{format(v)}</span><i><b style={{height:v!==null&&v>0?(v/peak*100)+'%':'2px'}}/></i>
+        <small>{ratio?'#':'T'}{i+1}</small>
+      </div>)}
+    </div>
+  </div>
+}
+
+function Overview({data,run,busy,dirty,change}){
+  const wb=data.params.mode==='WB',s=data.summary||{},cell=data.cellInstances
+  const paired=wb&&+s.rows===2,nuclear=cell&&nuclearRegions(data.cellMethod)
+  const hasSource=data.images.some(it=>it.id===data.imageId)
+  const row=wb?[
+    ['泳道',s.lanes],['条带排数',s.rows],['信号',data.params.dark?'暗带':'亮带']]:
+    [[nuclear?'核区':cell?'细胞':'颗粒',s.count],[cell?'覆盖率':'阳性面积率',s.positivePercent,'%'],[cell?'区内均值':'平均强度',cell?s.positiveMean:s.mean]]
+  const n=data.warnings.length
+  return <section className="il-overview">
+    <div className="il-source">
+      <AssayIcon wb={wb}/>
+      <div><small>{wb?'WB 条带':'IF 荧光'} · {data.recording?'正在记录':'测量预览'}</small>
+        <h3 title={data.title}>{data.title||'当前图像'}</h3></div>
+      {!cell&&!data.pointDraft&&!data.surveyActive&&<button type="button" disabled={dirty} onClick={change}>换图</button>}
+    </div>
+    {!hasSource&&<p className="il-alert">原图已关闭或不在列表中。当前显示绑定时的快照。</p>}
+    {data.wbPlaceholder?<div className="il-alert" role="status">未找到可靠的横带，暂不显示定量。在 Fiji 直接拖框补带，或点「框一排」重试。</div>:
+      data.countUnresolved?<p className="il-alert">未得到可靠轮廓，计数待核对。</p>:<>
+        <dl className="il-numbers">{row.map(([label,value,unit],i)=><div key={label}>
+          <dt>{label}</dt><dd title={String(value??'')}>{value==null||value===''?'—':
+            (wb&&i===2?value:short(value)+(unit||''))}</dd></div>)}</dl>
+        {wb&&<BandChart ratio={paired} values={paired?s.ratios?.split(/\s*\/\s*/):data.wbNet}/>}
+      </>}
+    {n>0&&<details className="il-notes"><summary>需复核 {n} 项<span>{data.warnings[0]}</span></summary>
+      <ul>{data.warnings.map((item,i)=><li key={i}>{item}</li>)}</ul></details>}
+    {cell&&<small>覆盖率取自分割轮廓。请在 Fiji 复核弱信号和相邻区域，不能据此推断阳性细胞比例。</small>}
+    {!cell&&<div className="il-finish">
+      <p>{data.simpleView?(wb?'在图上拖框，确认背景后导出。':'拖出测量区，滑动阈值查看结果。'):'回到 Fiji 核对选区并导出。'}</p>
+      <button type="button" className="il-primary" onClick={()=>run({action:'focus'})}>
+        {data.simpleView?(wb?'到 Fiji 调框':'到 Fiji 调阈值'):'返回 Fiji'} ↗</button>
+    </div>}
+    {cell&&<ReviewActions data={data} run={run} disabled={busy||dirty}/>}
+  </section>
 }
 const captions={channel:'通道序号',low:'下限',high:'上限',minArea:'最小颗粒面积',physical:'采用标尺面积',watershed:'分水岭分离',excludeEdge:'排除边缘',lanes:'泳道数',rows:'条带排数',boxW:'框宽 · px',boxH:'框高 · px',dark:'暗带亮底',gap:'背景间距 · px'}
 const methods={otsu:'Otsu',triangle:'Triangle',li:'Li'}
@@ -62,7 +148,7 @@ function ReviewActions({data,run,disabled}){
     <div>
       <strong>{label}</strong>
       <small>{draft?'当前计数和强度保持不变。请回到 Fiji 修改、采纳或放弃。':
-        wb?disabled?'请先更新或放弃参数草稿。':'下方只显示常规 WB 预览。整膜结果在 Fiji 核定。':
+        wb?disabled?'请先更新或放弃参数草稿。':'整膜扫描单独核定，不覆盖当前预览。':
         data.countUnresolved?'请回到 Fiji 确认原始通道、明暗方向和断膜。暂不能判为空视野。':
         '本图锁定 · 已计入待核 '+(data.cellCaution??'—')+' 个 · 可能漏检 '+(data.cellOmitted??'—')+' 处'+(paired?data.cellMethod==='FP-Mosaic-1'?' · 可核对中心分歧':' · 可对照两种核分割':'')+'。换图请在 Fiji 用「用当前图」。'}</small>
     </div>
@@ -174,8 +260,8 @@ function LocalTools({data,run,disabled}){
 }
 function Output({data}){
   if(data.wbPlaceholder)return <section className="il-box il-results"><h3>等待核对 WB 布局</h3>
-    <p>小幅图暂未估计到可用布局。请修改泳道数和框尺寸，或打开整膜扫描后手绘整排。</p>
-    <p className="il-alert">当前单框仅用于定位，尚无定量结果。</p></section>
+    <p>未检测到可靠的横带。请回到 Fiji 手动框选或框出一排重新识别。</p>
+    <p className="il-alert">尚无定量结果。</p></section>
   const s=data?.summary||{}
   const core=['count','positivePercent','thresholdPercent','positiveArea','mean','positiveMean','roiArea','areaUnit','lanes','rows','channel','structureChannel','z','t']
   const main=core.filter(k=>Object.hasOwn(s,k)&&(!Object.hasOwn(s,'count')||!['channel','z','t'].includes(k)||k==='channel'&&Object.hasOwn(s,'structureChannel'))).map(k=>[k,s[k]])
@@ -257,7 +343,7 @@ function Editor({data,draft,setDraft,run,busy}){
         <button disabled={dirty} onClick={()=>run({action:'capture'})}>读取 Fiji 手动调整</button>
         <button disabled={dirty} onClick={()=>run({action:'record'})}>{data.recording?'结束记录':'开始记录'}</button>
       </div>
-      <small>{dirty?'先更新预览或撤销草稿，再读取手动调整。':'在 Fiji 调整选区或阈值后读取修改。记录、批量复核与模板细节在 Fiji 查看。'}</small>
+      <small>{dirty?'先更新预览或撤销草稿，再读取手动调整。':'简洁页松手即重算。更多工具中的手动修改可在这里读取。'}</small>
     </fieldset>
   </section>
 }
@@ -282,7 +368,7 @@ function Peaks({progress,focus,busy}){
 function Guide({wb}){
   const items=wb?[
     ['核对泳道','一排用于条带定量，两排用于配对。请按样本表核对弱带、粘连带、缺失泳道和内参顺序。'],
-    ['调整位置','设好尺寸后，在 Fiji 点「编辑该框」，移动后点「采纳并重算」。留意背景框与其他条带是否重叠。'],
+    ['调整位置','在 Fiji 简洁页拖动框内或边角，空白处补带。点「Fiji 原图」可在原窗口修改，Esc 退出。'],
     ['试跑并保存','核对净灰度与比值，试跑其他图片。在 Fiji 确认批量处理、导出或存为模板。']]:
     [['核对通道','用一张代表图建立预览，确认目标通道和标尺。先在 Fiji 画出分析区域。'],
     ['选择判定规则','比较 Otsu、Triangle 和 Li，选择逐图计算或固定阈值。调整颗粒筛选时，同时检查阈值面积和筛选后面积。'],
@@ -292,7 +378,8 @@ function Guide({wb}){
 }
 export function Panel({memory,rpc,compose}){
   const [data,set]=useState(null),[busy,loading]=useState(false),[draft,setDraft]=useState({}),[err,fail]=useState(''),[offline,disconnect]=useState(false)
-  const [mode,choose]=useState(memory.mode||'IF'),[pick,select]=useState(0),[confirm,ask]=useState(null)
+  const [mode,choose]=useState(memory.mode||'WB'),[pick,select]=useState(0),[confirm,ask]=useState(null)
+  const [changing,setChanging]=useState(false)
   const [text,input]=useState(memory.prompt||'')
   const ctrl=useRef(null),generation=useRef(0),local=useRef(null),polling=useRef(false)
   const dirty=Object.keys(draft).length>0, connected=data&&!offline
@@ -300,7 +387,7 @@ export function Panel({memory,rpc,compose}){
   const chosen=pick?(data?.images.find(f=>f.id===pick)?.id||0):(data?.images[0]?.id||0)
   const viewing=!!(connected&&data.imageId&&data.imageId===pick&&data.params.mode===mode)
   const switching=connected&&!!data.imageId&&!viewing
-  const restore=()=>{choose(data.params.mode);select(data.imageId);memory.mode=data.params.mode}
+  const restore=()=>{setChanging(false);choose(data.params.mode);select(data.imageId);memory.mode=data.params.mode}
   const wb=mode==='WB'
   const run=async(q,question,silent=false,accepted=false)=>{
     if(ctrl.current){
@@ -329,7 +416,7 @@ export function Panel({memory,rpc,compose}){
       if(!silent&&q.action!=='focus')setDraft({})
       if(!pick&&!ans.imageId&&ans.images.length)select(ans.images[0].id)
       if((!data||ans.imageId!==data.imageId||ans.params.mode!==data.params.mode||['bind','demo'].includes(q.action))&&ans.imageId&&ans.params.mode){
-        choose(ans.params.mode);select(ans.imageId);memory.mode=ans.params.mode
+        choose(ans.params.mode);select(ans.imageId);memory.mode=ans.params.mode;setChanging(false)
       }
     }catch(e){
       if(!c.signal.aborted&&epoch===generation.current&&!(silent&&local.current.paused)){
@@ -339,72 +426,92 @@ export function Panel({memory,rpc,compose}){
       if(epoch===generation.current){ctrl.current=null;if(!silent)loading(false)}
     }
   }
-  local.current={run,paused:dirty||busy||confirm||err}
+  local.current={run,paused:dirty||busy||!!confirm||!!err&&!offline}
   useEffect(()=>{
     run({action:'status'})
-    const id=setInterval(()=>{
+    const refresh=()=>{
       if(!document.hidden&&!local.current.paused)local.current.run({action:'status'},null,true)
-    },4500)
-    return ()=>{clearInterval(id);ctrl.current?.abort();ctrl.current=null;generation.current++}
+    }
+    const id=setInterval(refresh,2600)
+    document.addEventListener('visibilitychange',refresh)
+    window.addEventListener('focus',refresh)
+    return ()=>{
+      clearInterval(id)
+      document.removeEventListener('visibilitychange',refresh)
+      window.removeEventListener('focus',refresh)
+      ctrl.current?.abort();ctrl.current=null;generation.current++
+    }
   },[])
   const send=async()=>{
     try{await compose(text.trim());memory.prompt='';input('')}
     catch{fail('会话草稿未创建，请稍后重试。')}
   }
   const bind=q=>run(q,data?.imageId?'切换会替换当前预览。请先在 Fiji 保存要保留的修改。继续？':null)
+  const disabled=busy||!!confirm
+  const picker=connected&&(!viewing||changing)
+  const locked=!!(data?.cellInstances||data?.pointDraft||data?.surveyActive)
+  const chat=<section className="il-chat">
+    <textarea disabled={!!switching} aria-label="对话草稿" rows="2" value={text}
+      placeholder={viewing&&data.cellInstances?'如何复核细胞轮廓？':wb?'帮我检查当前泳道数和背景警告。':'帮我检查当前阈值和颗粒筛选。'}
+      onChange={e=>{input(e.target.value);memory.prompt=e.target.value}}/>
+    <div className="il-line"><small>仅创建草稿。发送后可能产生模型费用。</small>
+      <button disabled={!!switching||!text.trim()} onClick={send}>创建对话草稿 ↗</button></div>
+  </section>
   return <div className="il-shell" lang="zh-CN"><style>{css}</style><main>
-    <header><div className="il-brand"><i><Mark size={28}/></i><div><h2>像析</h2><span>{__PILOT_BUILD_LABEL__}</span></div></div>
+    <header><div className="il-brand" title={__PILOT_BUILD_LABEL__}><i><Mark size={26}/></i><h2>FijiPilot</h2><span>像析</span></div>
       <div className="il-controls">
         <span className={'il-state '+(connected?'il-on':'')}>{connected?'Fiji 已连接':busy?'连接中…':'等待连接'}</span>
-        <button disabled={busy||!!confirm} onClick={()=>run({action:'status'})}>刷新</button>
-        {connected&&!data.peakReview&&<button disabled={busy||!!confirm} onClick={()=>run({action:'focus'})}>显示 Fiji 助手 ↗</button>}
+        {connected&&<button type="button" disabled={disabled} onClick={()=>run({action:'status'})}>刷新</button>}
       </div>
     </header>
-    {err&&<div className="il-alert" role="alert">{err}</div>}
-    {confirm&&<div role="alertdialog" aria-label="确认操作" className="il-confirm"><strong>{confirm.question}</strong>
-      <div className="il-controls"><button onClick={()=>ask(null)}>返回</button><button className="il-primary" onClick={()=>{ask(null);run(confirm.q,null,false,true)}}>继续</button></div></div>}
-    {connected&&data.peakReview?<Peaks progress={data.peakProgress} focus={()=>run({action:'focus'})} busy={busy||!!confirm}/>:<>
-    <fieldset disabled={busy||!!confirm}>
-    {(!connected||!supports(data.version,9))&&<Assistant rpc={rpc} compact={!!connected}/>}
-    {!connected&&<section className="il-intro">
-      <div><b>01</b><strong>在 Fiji 打开助手</strong><p>Plugins → FijiPilot → FijiPilot Assistant</p></div>
-      <div><b>02</b><strong>启用 DSH 连接</strong><p>同机打开「助手」选项卡并点「启用 DSH 连接」。</p></div>
-      <div><b>03</b><strong>刷新并选图</strong><p>先打开真实图像，或在下方载入合成示例。</p></div>
-    </section>}
-    <div className="il-modes">
-      {['IF','WB'].map(m=><button key={m} aria-pressed={mode===m} onClick={()=>{choose(m);memory.mode=m}}>
-        <AssayIcon wb={m==='WB'}/><span><strong>{m==='IF'?'IF 免疫荧光':'WB 条带定量'}</strong>
-        <small>{m==='IF'?'ROI 强度、面积与颗粒计数':'背景校正、泳道与配对比值'}</small></span>
-      </button>)}
-    </div>
-    <section className="il-launch il-box">
-      <label>Fiji 中的图像<select aria-label="Fiji 中的图像" value={chosen} disabled={!connected||!data?.images.length} onChange={e=>select(+e.target.value)}>
-        {(!chosen||!connected)&&<option value="0" disabled>{!connected?'尚未连接':viewing?'当前预览 · 原图未列出':pick?'原图已关闭或未列出，请重新选择':'请先在 Fiji 打开图像'}</option>}
-        {connected&&data.images.map(f=><option key={f.id} value={f.id}>{f.title} · #{f.id}</option>)}
-      </select></label>
-      <button className="il-primary" disabled={!connected||!chosen||data.cellInstances||data.pointDraft||data.surveyActive} onClick={()=>bind({action:'bind',mode,imageId:chosen})}>建立 {mode} 预览</button>
-      <button disabled={!connected||data?.cellInstances||data?.pointDraft||data?.surveyActive} onClick={()=>bind({action:'demo',mode})}>打开 {mode} 合成示例</button>
-    </section>
-    {connected&&data.surveyActive&&!data.cellInstances&&<p className="il-alert">已开始逐块查漏或核定对象。请在 Fiji 继续复核、调整参数或切换图像。</p>}
-    {connected&&data.cellInstances&&(!viewing||!supports(data.version,9))&&<p className="il-alert">实例预览已锁定。请在 Fiji 复核或导出，换图时用「用当前图」重新绑定。</p>}
-    {viewing&&<ReviewActions data={data} run={run} disabled={busy||dirty}/>}
-    {switching&&<div role="status" className="il-alert il-line">
-      <span>Fiji 仍在预览 {data.params.mode} · {data.title} #{data.imageId}。{dirty?'旧预览有参数草稿。':''}{!data.cellInstances&&'建立新预览后才能编辑所选图像。'}</span>
-      <button onClick={restore}>返回当前预览</button>
+    {connected&&err&&<div className="il-alert il-line" role="alert"><span>{err}</span><button onClick={()=>fail('')}>知道了</button></div>}
+    {confirm&&<div role="alertdialog" aria-label="确认操作" className="il-confirm">
+      <strong>{confirm.question}</strong>
+      <div className="il-controls"><button onClick={()=>ask(null)}>返回</button><button className="il-primary" onClick={()=>{ask(null);run(confirm.q,null,false,true)}}>继续</button></div>
     </div>}
-    <div className="il-grid">
-      {viewing?<>{!data.cellInstances&&!data.pointDraft&&!data.surveyActive&&<Editor {...{data,draft,setDraft,run,busy}}/>}<Output data={data}/>
-        <LocalTools data={data} run={run} disabled={busy||dirty}/></>:<Guide wb={wb}/>}
-      <section className={'il-box il-chat '+(viewing?'il-wide':'')}>
-        <h3>交给 DSH 助手</h3>
-        <p>需在 DSH 继续讨论可创建草稿，点击发送后才提交。也可以留在 Fiji 直接询问模型，在工作图检查建议后再采纳。</p>
-        <textarea disabled={switching} aria-label="对话草稿" rows="3" value={text} placeholder={viewing&&data.cellInstances?'例如：如何复核细胞轮廓？如何区别覆盖率与阳性率？':wb?'例如：读取当前 WB 状态，检查泳道数量和背景警告。':'例如：将当前 IF 改为逐张 Otsu，过滤小于 3 像素² 的颗粒。'} onChange={e=>{input(e.target.value);memory.prompt=e.target.value}}/>
-        <div className="il-line"><small>原图保留在 Fiji。模型请求可能产生费用。</small><button disabled={switching||!text.trim()} onClick={send}>创建对话草稿 ↗</button></div>
-      </section>
-    </div>
-    </fieldset>
-    {viewing&&supports(data.version,5)&&data.params.mode==='WB'&&<small>在 Fiji 的 WB 分析页点「整膜扫描」，从已打开的原图选择目标行并核对背景后导出。</small>}
-    </>}
-    <footer>像析 · {__PILOT_BUILD_LABEL__} · {busy?'正在与 Fiji 通信…':'面板预览仅供复核。批量处理、模板与导出请在 Fiji 确认。'}</footer>
+    {!connected?<Connect rpc={rpc} retry={()=>run({action:'status'})} busy={disabled} error={err}/>:
+      data.peakReview?<Peaks progress={data.peakProgress} focus={()=>run({action:'focus'})} busy={disabled}/>:
+      <fieldset disabled={disabled}>
+        {data.simpleView===undefined&&<details className="il-fold"><summary>更新 Fiji 助手以使用新界面</summary><Assistant rpc={rpc} compact/></details>}
+        {picker?<section className="il-picker">
+          <div className="il-line">
+            <h3>{changing||switching?'切换图像或分析方式':'选择分析方式'}</h3>
+            {(switching||changing)?<button onClick={restore}>返回当前预览</button>:
+              <button className="il-text" onClick={()=>run({action:'focus'})}>显示 Fiji 助手 ↗</button>}
+          </div>
+          <div className="il-modes">
+            {['WB','IF'].map(m=><button key={m} type="button" disabled={locked} aria-pressed={mode===m} onClick={()=>{choose(m);memory.mode=m}}>
+              <AssayIcon wb={m==='WB'}/><span><strong>{m==='IF'?'IF 荧光':'WB 条带'}</strong>
+              <small>{m==='IF'?'强度、面积和计数':'横带识别和净灰度'}</small></span>
+            </button>)}
+          </div>
+          <div className="il-launch">
+            <label>Fiji 中的图像<select aria-label="Fiji 中的图像" value={chosen} disabled={locked||!data.images.length} onChange={e=>select(+e.target.value)}>
+              {!chosen&&<option value="0" disabled>{pick?'原图已关闭或未列出，请重新选择':'先在 Fiji 打开图片'}</option>}
+              {data.images.map(f=><option key={f.id} value={f.id}>{f.title}{data.images.filter(it=>it.title===f.title).length>1?' · #'+f.id:''}</option>)}
+            </select></label>
+          </div>
+          {switching&&<p role="status" className="il-alert">Fiji 仍在预览 {data.params.mode} · {data.title}。{dirty?'切换前请先保存参数草稿。':'建立新预览后切换。'}</p>}
+          {locked?<p className="il-alert">已有核定记录或分割草稿，请在 Fiji 继续复核。</p>:
+            <div className="il-actions">
+              <button className="il-primary" disabled={!chosen} onClick={()=>bind({action:'bind',mode,imageId:chosen})}>建立 {mode} 预览</button>
+              <button disabled={locked} onClick={()=>bind({action:'demo',mode})}>试用示例图</button>
+            </div>}
+        </section>:<>
+          <Overview {...{data,run,busy,dirty}} change={()=>setChanging(true)}/>
+          <details className="il-fold"><summary>查看测量明细</summary><Output data={data}/></details>
+          <details className="il-fold"><summary>更多工具{dirty?' · 有未提交的参数':''}</summary>
+            {wb&&<ReviewActions data={data} run={run} disabled={busy||dirty}/>}
+            <div className="il-grid">
+              {!locked&&<Editor {...{data,draft,setDraft,run,busy}}/>}
+              <LocalTools data={data} run={run} disabled={busy||dirty}/>
+            </div>
+          </details>
+        </>}
+        <details className="il-fold"><summary>询问 DSH 助手{text.trim()?' · 草稿':''}</summary>{chat}</details>
+        <details className="il-fold"><summary>使用说明</summary><Guide wb={wb}/><Assistant rpc={rpc} compact/></details>
+      </fieldset>}
+    <footer><span>{__PILOT_BUILD_LABEL__}</span>
+      <span>{busy?'正在检查本机状态…':'科研辅助 · 请在 Fiji 核定并导出'}</span></footer>
   </main></div>
 }

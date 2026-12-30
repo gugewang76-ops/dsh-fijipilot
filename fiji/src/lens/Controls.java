@@ -7,8 +7,8 @@ import java.util.Map;
 import java.util.LinkedHashMap;
 
 class Controls extends JFrame {
-    static final Color NAVY=new Color(24,46,59), TEAL=new Color(1,105,99), PAPER=new Color(244,248,248);
-    static final Font BASE=new Font(Font.SANS_SERIF,Font.PLAIN,13);
+    static final Color NAVY=Blue.INK, TEAL=Blue.ACCENT, PAPER=Blue.WASH;
+    static final Font BASE=Blue.font(13,false);
     final Map<String,JButton> buttons=new LinkedHashMap<>();
     final JLabel title=new JLabel("使用已打开图，或从合成示例开始"), hint=new JLabel("尚未分析"), phase=new JLabel("已就绪"), progress=new JLabel("单图会话"), live=new JLabel("未连接");
     final JTextField channel=field("1"),structure=field("0"),low=field("0"),high=field("65535"),minimum=field("3"),
@@ -68,7 +68,7 @@ class Controls extends JFrame {
     JButton b(String id,String text){
         JButton j=new JButton(text);buttons.put(id,j);j.setFont(BASE);j.setFocusable(false);
         j.setMargin(new Insets(2,2,2,2));j.setBackground(Color.WHITE);j.setFocusPainted(false);j.setForeground(NAVY);
-        j.setBorder(BorderFactory.createCompoundBorder(new LineBorder(new Color(196,213,214)),new EmptyBorder(4,2,4,2)));
+        j.setBorder(BorderFactory.createCompoundBorder(new LineBorder(Blue.LINE),new EmptyBorder(4,2,4,2)));
         j.addActionListener(e->action(id));return j;
     }
     JButton primary(String id,String text){JButton j=b(id,text);j.setOpaque(true);j.setBackground(TEAL);j.setForeground(Color.WHITE);return j;}
@@ -77,9 +77,9 @@ class Controls extends JFrame {
         super("像析  ·  FijiPilot    "+Preview.VERSION);
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
         JPanel body=stack();body.setBorder(new EmptyBorder(7,10,9,10));
-        JPanel head=new JPanel(new BorderLayout());head.setBackground(NAVY);head.setBorder(new EmptyBorder(9,12,9,12));
-        JLabel brand=new JLabel("像析   /   FijiPilot");brand.setFont(BASE.deriveFont(Font.BOLD,17));brand.setForeground(Color.WHITE);
-        live.setForeground(new Color(134,225,208));head.add(brand);
+        JPanel head=new JPanel(new BorderLayout());head.setBackground(Blue.LIGHT);head.setBorder(new EmptyBorder(9,12,9,12));
+        JLabel brand=new JLabel("像析   /   FijiPilot");brand.setFont(BASE.deriveFont(Font.BOLD,17));brand.setForeground(Blue.INK);
+        live.setForeground(Blue.BOLD);head.add(brand);
         pages.setFont(BASE);pages.setFocusPainted(false);pages.setBackground(PAPER);pages.setForeground(NAVY);
         pages.setMargin(new Insets(2,6,2,6));
         JPanel nav=new JPanel(new BorderLayout(12,0));nav.setOpaque(false);
